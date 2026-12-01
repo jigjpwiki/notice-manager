@@ -1,0 +1,23 @@
+name: One-time individual notice reference repair
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/person-reference-fix.yml']
+permissions:
+  contents: read
+concurrency:
+  group: notice-wiki-read
+  cancel-in-progress: false
+jobs:
+  repair:
+    if: "github.event.head_commit.message == 'chore: repair verified individual notice references'"
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      WIKI_PASSWORD: ${{ secrets.WIKI_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node src/person-reference-fix-once.js
