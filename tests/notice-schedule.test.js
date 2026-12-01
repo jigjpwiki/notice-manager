@@ -1,0 +1,58 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {generateNotice} from '../src/templates.js';
+import {parseMaster} from '../src/parser.js';
+import {normalizeSchedule,evaluateSchedule} from '../src/notice-schedule.js';
+import {previewFlags} from '../src/edit-preview.js';
+import {auditMaster} from '../src/audit.js';
+import {jst} from '../src/policy.js';
+import {normalizeOperation,planOperation,fingerprint} from '../src/operation.js';
+const draft={title:'架空のお知らせ',box:'PP',type:'NEWS',persons:['サンプルA'],front:true,boxTop:true,url:'https://x.com/example/status/999999999999',announcedAt:'2026-12-01'};
+const schedule={hideAt:'2026-12-08T00:00:00',showAt:'2026-12-20T00:00:00',deleteAt:'2026-12-27T23:59:59'};
+const source=generateNotice({...draft,schedule}),parsed=parseMaster(source),n=parsed.notices[0];
+test('new default has posted date but no automatic transition for any box',()=>{
+ for(const box of ['PN','PD','PP','TB','PS','JG','OT']){
+  const notice=parseMaster(generateNotice({...draft,box})).notices[0];
+  assert.deepEqual(notice.schedule,{postedAt:'2026-12-01'});
+  assert.equal(evaluateSchedule(notice,jst('2027-01-01')).action,'keep');
+  assert.equal(evaluateSchedule({...notice,boxTop:'OFF'},jst('2027-01-01')).action,'keep');
+ }
+});
+test('opt-in schedule is paired, hides only box top, reshow and delete exact times',()=>{
+ assert.deepEqual(n.issues,[]);assert.equal(n.format,'pair');
+ assert.equal(parsed.sections.filter(s=>s.tags.TOPHIDE===schedule.hideAt).length,2);
+ assert.equal(evaluateSchedule(n,jst('2026-12-07 23:59:59')).action,'keep');
+ const h=evaluateSchedule(n,jst('2026-12-08'));assert.equal(h.desiredBoxTop,'OFF');
+ const patch=previewFlags(parsed,n.id,{BOXTOP:'OFF'});
+ for(const p of patch.patches)assert.equal(p.after,p.before.replace('BOXTOP:ON','BOXTOP:OFF'));
+ const hidden=parseMaster(patch.after).notices[0];assert.equal(hidden.front,'ON');assert.deepEqual(hidden.persons,n.persons);
+ assert.equal(evaluateSchedule(hidden,jst('2026-12-20')).desiredBoxTop,'ON');
+ assert.equal(evaluateSchedule(hidden,jst('2026-12-27 23:59:59')).action,'delete');
+ assert.equal(auditMaster(parsed,jst('2026-12-08')).scheduled.hide,1);
+ assert.equal(auditMaster(parsed,jst('2026-12-27 23:59:59')).scheduled.delete,1);
+});
+test('invalid dates, schedule mismatch, protected and unsafe formats hold',()=>{
+ assert.throws(()=>normalizeSchedule({hideAt:'2026-02-30T00:00:00'}));
+ assert.throws(()=>normalizeSchedule({hideAt:schedule.showAt,showAt:schedule.hideAt}));
+ assert.throws(()=>normalizeSchedule({deleteAt:schedule.hideAt,showAt:schedule.showAt}));
+ const bad=parseMaster(source.replace('TOPSHOW:'+schedule.showAt,'TOPSHOW:2026-12-21T00:00:00')).notices[0];
+ assert.ok(bad.issues.includes('schedule-pair-mismatch'));assert.equal(evaluateSchedule(bad,jst('2027-01-01')).action,'hold');
+ assert.equal(evaluateSchedule({...n,protectedNotice:true},jst('2027-01-01')).action,'hold');
+ assert.throws(()=>generateNotice({...draft,front:false,boxTop:false,schedule}));
+ assert.throws(()=>generateNotice({...draft,title:'卒業のお知らせ',schedule}));
+});
+test('schedule-only edit adds or clears tags without altering body, existing flags or other sections',async()=>{
+ const id='01234567-1234-1234-1234-123456789abc';
+ const old=generateNotice(draft),p=parseMaster(old),target=await fingerprint(p,p.notices[0]);
+ const op=normalizeOperation({operationId:id,kind:'edit',target,schedule:{...schedule,postedAt:draft.announcedAt}});
+ const plan=await planOperation(old,op),next=parseMaster(plan.after);
+ assert.deepEqual(next.notices[0].schedule,{postedAt:draft.announcedAt,...schedule});
+ assert.equal(next.notices[0].boxTop,'ON');
+ assert.equal(next.sections[0].raw.split('\n').slice(1).join('\n'),p.sections[0].raw.split('\n').slice(1).join('\n'));
+ const clear=previewFlags(next,next.notices[0].id,{},{});assert.deepEqual(parseMaster(clear.after).notices[0].schedule,{});
+ assert.throws(()=>normalizeOperation({operationId:id,kind:'edit',target,flags:{UNKNOWN:'ON'}}));
+});
+test('countdown alone never authorizes scheduled deletion',()=>{
+ const old=parseMaster(generateNotice({...draft,type:'GOODSLIMIT',saleEndAt:'2026-12-02 23:59:59'})).notices[0];
+ assert.equal(evaluateSchedule(old,jst('2027-01-01')).action,'keep');
+});

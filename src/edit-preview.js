@@ -1,6 +1,7 @@
 // Pure snapshot-based previews. Not a writer. Never normalize unrelated bytes.
 import {parseMaster} from './parser.js';
 import {generateNotice} from './templates.js';
+import {SCHEDULE_TAGS,normalizeSchedule,scheduleTokens,hasTopSchedule} from './notice-schedule.js';
 function select(parsed,id){
   const n=parsed.notices.find(x=>x.id===id);
   if(!n||n.issues.length||n.protectedNotice)throw Error('このお知らせは構造または保護対象の確認が必要です。');
@@ -21,11 +22,13 @@ export function previewDelete(parsed,id){
   // The selected source is shown in full. Adjacent comments and separators are not touched.
   return finish(parsed,parts.map(s=>({start:s.start,end:s.end,before:s.raw,after:''})),'delete');
 }
-export function previewFlags(parsed,id,flags){
+export function previewFlags(parsed,id,flags={},schedule=undefined){
   const {n,parts}=select(parsed,id);
   const pairs=Object.entries(flags);
-  if(!pairs.length||pairs.some(([k,v])=>!['FRONT','BOXTOP'].includes(k)||!['ON','OFF'].includes(v)))throw Error('掲載先の指定が不正です。');
+  if((!pairs.length&&schedule===undefined)||pairs.some(([k,v])=>!['FRONT','BOXTOP'].includes(k)||!['ON','OFF'].includes(v)))throw Error('掲載先の指定が不正です。');
   if(n.format==='open-only'&&pairs.some(([,v])=>v==='ON'))throw Error('個人専用形式を他の掲載先に変更するには形式確認が必要です。');
+  const dates=schedule===undefined?undefined:normalizeSchedule(schedule);
+  if(hasTopSchedule(dates)&&(n.format!=='pair'||!['ON','OFF'].includes(n.boxTop)))throw Error('この形式では箱トップの自動予定を設定できません。');
   const patches=parts.map(s=>{
     let first=true;
     const after=s.raw.replace(/^[^\r\n]*/,line=>{
@@ -35,13 +38,18 @@ export function previewFlags(parsed,id,flags){
           if([...body.matchAll(pattern)].length!==1)throw Error('既存の掲載先識別子が見つかりません。');
           body=body.replace(pattern,(_,prefix)=>prefix+k+':'+v);
         }
+        if(dates!==undefined){
+          for(const tag of Object.values(SCHEDULE_TAGS))body=body.replace(new RegExp('(?:^|\\s)'+tag+':[^\\s]+(?=\\s|$)','g'),'');
+          const tokens=scheduleTokens(dates);if(tokens.length)body=body.trimEnd()+' '+tokens.join(' ');
+        }
         return '&null{'+body+'};';
       });
     });
     return {start:s.start,end:s.end,before:s.raw,after};
   });
   const plan=finish(parsed,patches,'edit');
-  if(parseMaster(plan.after).notices.length!==parsed.notices.length)throw Error('変更後の構造が一致しません。');
+  const result=parseMaster(plan.after);
+  if(result.notices.length!==parsed.notices.length||result.notices.find(x=>x.id===n.id)?.issues.length!==0)throw Error('変更後の構造が一致しません。');
   return plan;
 }
 export function previewCreate(parsed,draft){

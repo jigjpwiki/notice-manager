@@ -6,6 +6,7 @@ import {previewCreate,previewFlags,previewDelete} from '/src/edit-preview.js';
 import {submissionStatus} from '/src/submission-status.js';
 import {fingerprint} from '/src/operation.js';
 import {displayWikiText} from '/src/display-text.js';
+import {evaluateSchedule} from '/src/notice-schedule.js';
 import {personNames,personOptions,personSearchTerms,normalizePersonInput} from '/src/person-names.js';
 const $=id=>document.getElementById(id);
 let snapshot=null,selected=null,loadVersion=0,liveSnapshot=false,capabilities={submissions:false},pending=null,busy=false,changeOperation=null,receiptComplete=false,view='list',editorView='draft',receiptOrigin='draft',historyBusy=false,historyEntries=[],receiptId=null;
@@ -29,7 +30,7 @@ function render(){
   $('rows').replaceChildren();
   if(!snapshot)return;
   for(const n of snapshot.notices.filter(n=>(!box||box===n.box)&&(!$('onlyReview').checked||n.issues.length)&&[displayWikiText(n.title),n.title,n.category,...personSearchTerms(n.box,n.persons)].join(' ').toLowerCase().includes(q))){
-    const tr=el('tr'),td=el('td'),button=el('button',displayWikiText(n.title));button.type='button';button.addEventListener('click',()=>detail(n));td.append(button,el('small',personNames(n.box,n.persons).join(' / ')||displayWikiText(n.category)));const state=el('td'),pill=el('span',candidateLabel(n));pill.className='tableState '+assessCandidate(n).status;state.append(pill);const open=el('button','詳細 ›');open.className='rowAction';open.onclick=()=>detail(n);const action=el('td');action.append(open);tr.append(td,el('td',BOXES[n.box]??'不明'),el('td',n.announcedCandidates.join(' / ')||'—'),el('td',n.deadlineCandidates.join(' / ')||'—'),state,action);tr.classList.toggle('selected',selected===n.id);$('rows').append(tr);
+    const tr=el('tr'),td=el('td'),button=el('button',displayWikiText(n.title));button.type='button';button.addEventListener('click',()=>detail(n));td.append(button,el('small',personNames(n.box,n.persons).join(' / ')||displayWikiText(n.category)));const state=el('td'),pill=el('span',candidateLabel(n));pill.className='tableState '+assessCandidate(n).status;state.append(pill);const open=el('button','詳細 ›');open.className='rowAction';open.onclick=()=>detail(n);const action=el('td');action.append(open);tr.append(td,el('td',BOXES[n.box]??'不明'),el('td',n.schedule?.postedAt||n.announcedCandidates.join(' / ')||'—'),el('td',n.schedule?.deleteAt?.replace('T',' ')||n.deadlineCandidates.join(' / ')||'—'),state,action);tr.classList.toggle('selected',selected===n.id);$('rows').append(tr);
   }
   if(!$('rows').children.length){const tr=el('tr'),td=el('td','該当するお知らせがありません');td.colSpan=6;td.className='empty';tr.append(td);$('rows').append(tr);}
 }
@@ -39,11 +40,17 @@ function showPlan(plan,operation=null){
   $('changeTitle').textContent=({create:'新規登録',edit:'掲載先の編集',delete:'掲載終了'})[plan.kind]+' — 差分確認';
   $('changeBefore').textContent=plan.patches.map(p=>p.before||'（追加）').join('\n\n');
   $('changeAfter').textContent=plan.patches.map(p=>p.after||'（削除）').join('\n\n');
-  $('changeSummary').textContent=plan.kind==='delete'?'このお知らせを掲載から削除します。':plan.kind==='edit'?'選択した掲載先の設定を更新します。':'入力したお知らせの登録内容を確認できます。';openEditor('change');
+  $('changeSummary').textContent=plan.kind==='delete'?'このお知らせを全掲載先から削除します。':plan.kind==='edit'?(operation?.schedule!==undefined?'掲載期間または掲載先を更新します。箱トップの手動切替は以前の非表示・再表示予定を解除します。':'選択した掲載先の設定を更新します。'):'入力したお知らせの登録内容を確認できます。';openEditor('change');
 }
 $('closeChange').onclick=()=>{if(changeOperation)closeEditor();else openEditor('draft');};
 function detail(n){
   selected=n.id;$('detailPane').hidden=false;render();const panel=$('detail');panel.replaceChildren(el('h3',displayWikiText(n.title)),el('p',displayWikiText(n.category)),el('p','対象ライバー: '+(personNames(n.box,n.persons).join(' / ')||'指定なし')),el('p','告知日候補: '+(n.announcedCandidates.join(' / ')||'なし')),el('p','期限候補: '+(n.deadlineCandidates.join(' / ')||'なし')),el('p','FRONT: '+(n.front??'—')+' / BOXTOP: '+(n.boxTop??'—')),el('p','判定: '+evaluate(n).reason));
+  const schedule=n.schedule??{},planned=evaluateSchedule(n);
+  panel.append(el('p','掲載期間: '+(schedule.hideAt||schedule.showAt||schedule.deleteAt?'日時指定あり（自動処理は検証中）':'継続表示・手動管理')));
+  if(schedule.hideAt)panel.append(el('p','箱トップ非表示: '+schedule.hideAt.replace('T',' ')));
+  if(schedule.showAt)panel.append(el('p','箱トップ再表示: '+schedule.showAt.replace('T',' ')));
+  if(schedule.deleteAt)panel.append(el('p','全掲載先から削除: '+schedule.deleteAt.replace('T',' ')));
+  if(planned.action==='delete'||planned.action==='set-box-top')panel.append(el('p','予定日時に到達しています（検証のみ）'));
   if(n.issues.length)panel.append(el('p',n.issues.join(' / ')));
   if(!n.issues.length&&!n.protectedNotice){
     const controls=el('div');controls.className='editControls';
@@ -52,9 +59,17 @@ function detail(n){
       if(!['ON','OFF'].includes(value))continue;
       const row=el('label'),check=el('input');check.type='checkbox';check.checked=value==='ON';check.disabled=n.format==='open-only';row.append(check,document.createTextNode(' '+label));controls.append(row);flags[key]=check;
     }
+    const scheduleEditor=el('details');scheduleEditor.className='scheduleFields';scheduleEditor.append(el('summary','掲載期間の設定（任意）'),el('p','空欄は自動処理なし。設定した予定は日次検証の対象になります。'));
+    const dateInputs={};
+    for(const [key,label,type] of [['postedAt','掲載日','date'],['hideAt','箱トップ 非表示日時','datetime-local'],['showAt','箱トップ 再表示日時','datetime-local'],['deleteAt','全掲載先から削除する日時','datetime-local']]){
+      if((key==='hideAt'||key==='showAt')&&n.format!=='pair')continue;
+      const row=el('label',label),field=el('input');field.type=type;if(type==='datetime-local')field.step='1';field.value=schedule[key]??'';row.append(field);scheduleEditor.append(row);dateInputs[key]=field;
+    }
+    controls.append(scheduleEditor);
     const error=el('p');error.setAttribute('role','alert');
+    const saveSettings=el('button','掲載期間の変更を確認');saveSettings.type='button';saveSettings.onclick=async()=>{try{const dates=Object.fromEntries(Object.entries(dateInputs).map(([k,v])=>[k,fullScheduleDate(v.value)]));showPlan(previewFlags(snapshot,n.id,{},dates),{kind:'edit',target:await fingerprint(snapshot,n),flags:{},schedule:dates});error.textContent='';}catch(e){error.textContent=e.message;}};controls.append(saveSettings);
     if(Object.keys(flags).length&&n.format!=='open-only'){
-      const edit=el('button','掲載先の変更を確認');edit.type='button';edit.onclick=async()=>{try{const values=Object.fromEntries(Object.entries(flags).map(([k,v])=>[k,v.checked?'ON':'OFF']));showPlan(previewFlags(snapshot,n.id,values),{kind:'edit',target:await fingerprint(snapshot,n),flags:values});error.textContent='';}catch(e){error.textContent=e.message;}};controls.append(edit);
+      const edit=el('button','掲載先の変更を確認');edit.type='button';edit.onclick=async()=>{try{const values=Object.fromEntries(Object.entries(flags).map(([k,v])=>[k,v.checked?'ON':'OFF']));const dates=values.BOXTOP!==n.boxTop?{postedAt:schedule.postedAt??'',deleteAt:schedule.deleteAt??''}:undefined;showPlan(previewFlags(snapshot,n.id,values,dates),{kind:'edit',target:await fingerprint(snapshot,n),flags:values,...(dates===undefined?{}:{schedule:dates})});error.textContent='';}catch(e){error.textContent=e.message;}};controls.append(edit);
     }
     const del=el('button','削除内容を確認');del.type='button';del.className='danger';del.onclick=async()=>{try{showPlan(previewDelete(snapshot,n.id),{kind:'delete',target:await fingerprint(snapshot,n)});error.textContent='';}catch(e){error.textContent=e.message;}};controls.append(del,error);panel.append(controls);
   }
@@ -105,13 +120,14 @@ function syncPersonOptions(){
 }
 $('draftBox').addEventListener('change',()=>{const field=$('personInput');if(field.value){field.value='';$('draftError').textContent='所属を変更したため、対象ライバーの選択をリセットしました。';}syncPersonOptions();});
 $('personInput').addEventListener('input',syncPersonOptions);
+function fullScheduleDate(value){return value.length===16?value+':00':value;}
 function syncDraftFields(){syncPersonOptions();const limited=draftForm.elements.namedItem('type').value==='GOODSLIMIT';$('saleEndLabel').hidden=!limited;draftForm.elements.namedItem('saleEndAt').required=limited;}
 draftForm.elements.namedItem('type').addEventListener('change',syncDraftFields);syncDraftFields();
 $('draftForm').addEventListener('submit',e=>{
   e.preventDefault();$('draftError').textContent='';$('output').value='';
   const f=new FormData(e.target),get=k=>String(f.get(k)??'');
   let end=get('saleEndAt').replace('T',' ');if(end.length===16)end+=':00';
-  try{const draft={url:get('url'),title:get('title'),box:get('box'),type:get('type'),persons:normalizePersonInput(get('box'),get('persons')),front:f.has('front'),boxTop:f.has('boxTop'),announcedAt:get('announcedAt'),saleEndAt:end};
+  try{const draft={url:get('url'),title:get('title'),box:get('box'),type:get('type'),persons:normalizePersonInput(get('box'),get('persons')),front:f.has('front'),boxTop:f.has('boxTop'),announcedAt:get('announcedAt'),saleEndAt:end,schedule:{hideAt:fullScheduleDate(get('hideAt')),showAt:fullScheduleDate(get('showAt')),deleteAt:fullScheduleDate(get('deleteAt'))}};
   if(snapshot){const plan=previewCreate(snapshot,draft);$('output').value=generateNotice(draft);if(capabilities.submissions&&liveSnapshot){submitOperation({kind:'create',draft});}else showPlan(plan);}
   else{$('output').value=generateNotice(draft);$('draftError').textContent='マスター未取得のため、重複・登録位置は未確認です。';}
   }catch(err){$('draftError').textContent=err.message;}

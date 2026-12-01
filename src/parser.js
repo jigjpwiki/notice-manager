@@ -1,3 +1,4 @@
+import {SCHEDULE_TAGS,scheduleFromTags,normalizeSchedule,hasTopSchedule} from './notice-schedule.js';
 // Read-only parser. No mutation, no network, no normalization of the original source.
 export const TYPES=['OFFICIALNEWS','NEWS','EVENT','SCHOOL','MEDIA','COLAB','GOODSLIMIT','GOODSNORMAL','OFFICIALSTREAMS','SCHEDULEDSTREAMS','FANBOX','TALKPORT','OTHER'];
 export const BOXES={PN:'ProForma Nova',TB:'VTuber登龍門',PD:'パレデミア学園',PS:'パレデミアソラリス',PP:'Palette Project',JG:'jig.jp所属',OT:'その他'};
@@ -11,7 +12,7 @@ export function parseTags(raw){
   if(!matches.length||raw.slice(0,matches[0].index).trim())issues.push('invalid-tag-syntax');
   for(let i=0;i<matches.length;i++){
     const m=matches[i],key=m[1],value=raw.slice(m.index+m[0].length,matches[i+1]?.index??raw.length).trim();
-    if(!['TYPE','BOX','PERSON','FRONT','BOXTOP','SWITCH'].includes(key)){issues.push('unknown-tag:'+key);continue;}
+    if(!['TYPE','BOX','PERSON','FRONT','BOXTOP','SWITCH',...Object.values(SCHEDULE_TAGS)].includes(key)){issues.push('unknown-tag:'+key);continue;}
     if(!value||/[A-Z]+:/.test(value)){issues.push('invalid-value:'+key);continue;}
     if(key==='PERSON'){persons.push(value);continue;}
     if(key in tags)issues.push('duplicate-tag:'+key);
@@ -23,6 +24,7 @@ export function parseTags(raw){
   if('SWITCH' in tags&&!['OPEN','CLOSE'].includes(tags.SWITCH))issues.push('invalid-switch');
   if(tags.SWITCH==='OPEN'&&(!tags.FRONT||!tags.BOXTOP))issues.push('missing-open-flags');
   if(unique(persons).length!==persons.length)issues.push('duplicate-person');
+  try{normalizeSchedule(scheduleFromTags(tags));}catch{issues.push('invalid-schedule');}
   return {tags,persons,issues:unique(issues)};
 }
 
@@ -98,8 +100,11 @@ export function parseMaster(source){
     }else if(closes.length&&first.tags.BOXTOP==='ON')issues.push('unmatched-close');
     // A lone CLOSE fold with explicit display flags may be a broken pair, not a standalone.
     if(format==='single'&&closes.length&&first.tags.FRONT!==undefined&&first.tags.BOXTOP!==undefined&&/#fold\(.*,\s*close\)/.test(first.raw))issues.push('possible-unmatched-close');
+    const schedule=scheduleFromTags(first.tags);
+    if(members.some(s=>JSON.stringify(scheduleFromTags(s.tags))!==JSON.stringify(schedule)))issues.push('schedule-pair-mismatch');
+    if(hasTopSchedule(schedule)&&(format!=='pair'||!['ON','OFF'].includes(first.tags.BOXTOP)))issues.push('unsafe-top-schedule');
     const protectedNotice=/卒業|引退|退学|活動終了|契約終了/.test(members.map(s=>s.raw).join('\n'));
-    notices.push({id:'snapshot-'+first.start,format,sections:members.map(s=>s.index),category:first.category,title:first.title,type:first.tags.TYPE??null,box:first.tags.BOX??null,persons:first.persons,front:first.tags.FRONT??null,boxTop:first.tags.BOXTOP??null,tweetIds:unique(members.flatMap(s=>s.tweetIds)),announcedCandidates:unique(members.flatMap(s=>s.dates)),deadlineCandidates:unique(members.flatMap(s=>s.deadlines)),protectedNotice,issues:unique(issues)});
+    notices.push({id:'snapshot-'+first.start,format,sections:members.map(s=>s.index),category:first.category,title:first.title,type:first.tags.TYPE??null,box:first.tags.BOX??null,persons:first.persons,front:first.tags.FRONT??null,boxTop:first.tags.BOXTOP??null,tweetIds:unique(members.flatMap(s=>s.tweetIds)),announcedCandidates:unique(members.flatMap(s=>s.dates)),deadlineCandidates:unique(members.flatMap(s=>s.deadlines)),schedule,protectedNotice,issues:unique(issues)});
   }
   return {source,sections,notices,unknown};
 }
