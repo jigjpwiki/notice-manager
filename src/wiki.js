@@ -18,8 +18,15 @@ export function createWikiReader({env=process.env,fetchImpl=(...args)=>globalThi
     if(clock()<retryAt)throw new WikiError('rate_limited',429);
     const wait=Math.max(0,next-clock());if(wait>0)await sleep(wait);next=clock()+intervalMs;
     let res;
-    try{res=await fetchImpl(base+path,{...options,headers:{'User-Agent':'jigwiki-notice-manager/0.1',...options.headers},redirect:'error',signal:AbortSignal.timeout(15000)});}
+    try{res=await fetchImpl(base+path,{...options,headers:{'User-Agent':'jigwiki-notice-manager/0.1',...options.headers},redirect:'manual',signal:AbortSignal.timeout(15000)});}
     catch(e){const detail=/illegal invocation|incorrect this/i.test(String(e?.message??''))?'runtime-invocation':/redirect/i.test(String(e?.message??''))?'redirect':undefined;throw new WikiError(['TimeoutError','AbortError'].includes(e?.name)?'timeout':'network_error',undefined,stage,detail);}
+    // Explicitly refuse every redirect; compatible with Workers and Node.
+    // Never forward credentials or reveal Location (which may contain sensitive data).
+    if(res.status>=300&&res.status<400){
+      let detail='redirect-unknown';
+      try{const location=res.headers.get('location');if(location){const target=new URL(location,base+path);detail=target.origin===new URL(base).origin?'redirect-same-origin':target.protocol==='https:'&&target.hostname==='wikiwiki.jp'?'redirect-wikiwiki':'redirect-external';}}catch{}
+      throw new WikiError('upstream_redirect',res.status,stage,detail);
+    }
     if(!res.ok){
       if(res.status===429){retryAt=Math.max(retryAt,clock()+retryAfter(res.headers.get('retry-after'),clock()));throw new WikiError('rate_limited',429,stage);}
       if([401,403].includes(res.status))throw new WikiError(stage==='auth'?'auth_failed':'access_denied',res.status,stage);

@@ -14,7 +14,7 @@ test('fixed auth and master GET, single flight and cache, no write method',async
   const {wiki,calls,advance}=harness(ok);
   const [a,b]=await Promise.all([wiki.getMaster(),wiki.getMaster()]);
   assert.equal(a.source,source);assert.deepEqual(a,b);assert.equal(calls.length,2);
-  assert.equal(calls[0].url,BASE+'/auth');assert.equal(calls[0].opts.method,'POST');assert.equal(calls[1].url,BASE+'/page/'+encodeURIComponent(MASTER));assert.equal(calls[1].opts.method,'GET');assert.equal(calls[1].opts.headers.Authorization,'Bearer fake-token');assert.equal(calls[1].opts.redirect,'error');
+  assert.equal(calls[0].url,BASE+'/auth');assert.equal(calls[0].opts.method,'POST');assert.equal(calls[1].url,BASE+'/page/'+encodeURIComponent(MASTER));assert.equal(calls[1].opts.method,'GET');assert.equal(calls[1].opts.headers.Authorization,'Bearer fake-token');assert.equal(calls[1].opts.redirect,'manual');
   assert.equal((await wiki.getMaster()).cached,true);advance(31000);assert.equal((await wiki.getMaster()).cached,false);assert.equal(calls.length,3);assert.equal(wiki.put,undefined);
 });
 test('missing secret and wrong host fail before network',async()=>{
@@ -49,4 +49,17 @@ test('default fetch is invoked with its global receiver',async()=>{
 test('sanitized diagnostics identify request stage without leaking upstream detail',async()=>{
  const {wiki}=harness(()=>{throw Error('Illegal invocation: private content');});
  await assert.rejects(wiki.getMaster(),e=>e.code==='network_error'&&e.stage==='auth'&&e.detail==='runtime-invocation'&&!e.message.includes('private'));
+});
+
+test('manual redirects never replay credentials and classify only safe destination categories',async()=>{
+  for(const [location,detail] of [['/jigjp/auth/','redirect-same-origin'],['https://wikiwiki.jp/pp/sms?private=123','redirect-wikiwiki'],['https://evil.invalid/secret','redirect-external']]){
+    const {wiki,calls}=harness(()=>new Response(null,{status:302,headers:{Location:location}}));
+    await assert.rejects(wiki.getMaster(),e=>e.code==='upstream_redirect'&&e.stage==='auth'&&e.status===302&&e.detail===detail&&!e.message.includes(location));
+    assert.equal(calls.length,1);
+    assert.equal(calls[0].opts.redirect,'manual');
+  }
+});
+test('page redirect does not replay bearer token',async()=>{
+  const {wiki,calls}=harness((url)=>url.endsWith('/auth')?ok(url):new Response(null,{status:307,headers:{Location:'https://evil.invalid/'}}));
+  await assert.rejects(wiki.getMaster(),{code:'upstream_redirect',stage:'page',status:307});assert.equal(calls.length,2);
 });

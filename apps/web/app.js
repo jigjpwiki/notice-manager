@@ -59,7 +59,7 @@ function detail(n){
 }
 $('file').addEventListener('change',async e=>{const file=e.target.files?.[0];if(file){const version=++loadVersion;if(file.size>2_000_000){$('message').textContent='ファイルが大きすぎます（2 MBまで）';return;}try{const source=await file.text();if(version===loadVersion)load(source,'ローカルファイル');}catch{if(version===loadVersion)$('message').textContent='ファイルの読み込みに失敗';}}});
 $('demo').addEventListener('click',async()=>{const version=++loadVersion;try{const res=await fetch('/demo.wiki');if(!res.ok)throw Error('サンプルの取得に失敗');const source=await res.text();if(version===loadVersion)load(source,'サンプル（架空データ）');}catch(e){if(version===loadVersion)$('message').textContent=e.message;}});
-const errors={not_configured:'Wiki API未設定：サーバーの .env に WIKI_PASSWORD を設定し、再起動してください。',invalid_configuration:'Wiki API接続先が不正です。',auth_failed:'Wiki認証に失敗しました。APIパスワードを確認してください。',access_denied:'Wiki APIのアクセス権限を確認してください。',rate_limited:'Wiki APIのレート制限中です。時間をおいて再取得してください。',page_not_found:'マスターページが見つかりません。',timeout:'Wiki APIがタイムアウトしました。',network_error:'Wiki APIへの接続に失敗しました。',invalid_response:'Wiki APIの応答形式が不正です。'};
+const errors={upstream_redirect:'Wiki APIが別のURLへの転送を要求しました。安全のため停止しました。',not_configured:'Wiki API未設定：サーバーの .env に WIKI_PASSWORD を設定し、再起動してください。',invalid_configuration:'Wiki API接続先が不正です。',auth_failed:'Wiki認証に失敗しました。APIパスワードを確認してください。',access_denied:'Wiki APIのアクセス権限を確認してください。',rate_limited:'Wiki APIのレート制限中です。時間をおいて再取得してください。',page_not_found:'マスターページが見つかりません。',timeout:'Wiki APIがタイムアウトしました。',network_error:'Wiki APIへの接続に失敗しました。',invalid_response:'Wiki APIの応答形式が不正です。'};
 async function loadWiki(){
   const version=++loadVersion;
   $('refreshWiki').disabled=true;

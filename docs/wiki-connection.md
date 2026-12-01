@@ -40,3 +40,5 @@ Node.js 22以上でリポジトリをcloneまたはpull。 .env.example を .env
 ## Cloudflare実行環境の接続診断
 
 2026-12-01の初回公開編集版で network_error が画面に表示された。GitHub Actionsでは以前接続成功。Worker向けにglobalThis.fetchの呼出しを明示し、認証/ページ取得の失敗段階とHTTPステータス、限定的なエラー分類のみを返す。Secret、トークン、応答本文、例外の原文を公開しない。実際の原因・改善結果は再デプロイ後に確認する。
+
+2026-12-01追記: Cloudflareの認証リクエストで redirect 分類が出たため、互換性設定に依存しない redirect: manual に変更。3xxは転送せず、HTTPステータスと転送先の分類（同一origin、wikiwiki.jp、その他）のみ返す。Locationやクエリは返さない。旧実装の例外分類だけでは実際の3xxか未対応のredirectモードかを区別できない。実環境の再確認が必要。
