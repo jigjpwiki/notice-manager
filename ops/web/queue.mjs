@@ -115,7 +115,7 @@ export class NoticeQueue {
     try{
       const path=new URL(req.url).pathname,owner=req.headers.get('X-Editor');
       if(path==='/master'&&req.method==='GET'){
-        try{return response(await this.reader.getMaster());}catch(e){return response({error:e instanceof WikiError?e.code:'operation-failed'},e.code==='not_configured'?503:e.code==='rate_limited'?429:502);}
+        try{return response(await this.reader.getMaster());}catch(e){const error=e instanceof WikiError?e.code:'operation-failed';const diagnostic={error,stage:e instanceof WikiError?e.stage??null:null,upstreamStatus:e instanceof WikiError?e.status??null:null,detail:e instanceof WikiError?e.detail??null:null};console.warn('Wiki read failed',JSON.stringify(diagnostic));return response(diagnostic,error==='not_configured'?503:error==='rate_limited'?429:502);}
       }
       if(!owner&&path.startsWith('/operations'))return response({error:'session-required'},403);
       if(path==='/operations'&&req.method==='GET')return this.list(owner);

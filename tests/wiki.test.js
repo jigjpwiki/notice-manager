@@ -38,3 +38,15 @@ test('auth failures, forbidden page and invalid response remain distinct',async(
 test('transport failure is sanitized',async()=>{
   const {wiki}=harness(()=>{throw Error('sensitive password or upstream URL');});await assert.rejects(wiki.getMaster(),e=>e.code==='network_error'&&!e.message.includes('sensitive'));
 });
+
+test('default fetch is invoked with its global receiver',async()=>{
+ const original=globalThis.fetch;
+ try{
+   globalThis.fetch=function(url,opts){assert.equal(this,globalThis);return Promise.resolve(url.endsWith('/auth')?json({token:'fake-token'}):json({source}));};
+   const wiki=createWikiReader({env,sleep:async()=>{},intervalMs:0});assert.equal((await wiki.getMaster()).source,source);
+ }finally{globalThis.fetch=original;}
+});
+test('sanitized diagnostics identify request stage without leaking upstream detail',async()=>{
+ const {wiki}=harness(()=>{throw Error('Illegal invocation: private content');});
+ await assert.rejects(wiki.getMaster(),e=>e.code==='network_error'&&e.stage==='auth'&&e.detail==='runtime-invocation'&&!e.message.includes('private'));
+});

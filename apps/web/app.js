@@ -67,7 +67,7 @@ async function loadWiki(){
   try{
     const res=await fetch('/api/wiki/master',{cache:'no-store'});
     const data=await res.json();
-    if(!res.ok){throw Error(errors[data.error]||'Wiki APIの取得に失敗しました。');}
+    if(!res.ok){const diagnostic=[data.stage==='auth'?'認証':data.stage==='page'?'マスター取得':null,Number.isInteger(data.upstreamStatus)?'HTTP '+data.upstreamStatus:null,data.detail||null].filter(Boolean).join(' / ');throw Error((errors[data.error]||'Wiki APIの取得に失敗しました。')+(diagnostic?'（'+diagnostic+'）':''));}
     if(version===loadVersion)load(data.source,'WIKIWIKI API',data.fetchedAt,data.cached);
   }catch(e){
     if(version===loadVersion)$('message').textContent=e.message+(snapshot?' 現在表示しているのは前回取得・読み込み分です。':'');

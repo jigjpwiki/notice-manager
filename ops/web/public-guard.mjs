@@ -18,7 +18,7 @@ export async function rateIdentity(ip,secret,now=Date.now()){
   return hash('notice-rate:'+new Date(now).toISOString().slice(0,10)+':'+secret+':'+ip);
 }
 export function submissionsAvailable(env){return env.SUBMISSIONS_ENABLED==='true'&&!!env.WIKI_PASSWORD&&!!env.GITHUB_TOKEN&&typeof env.SYNC_TOKEN==='string'&&env.SYNC_TOKEN.length>=32&&!!env.TURNSTILE_SITE_KEY&&!!env.TURNSTILE_SECRET_KEY;}
-export async function verifyTurnstile({token,secret,hostname,ip,fetchImpl=fetch}){
+export async function verifyTurnstile({token,secret,hostname,ip,fetchImpl=(...args)=>globalThis.fetch(...args)}){
   if(typeof token!=='string'||!token||token.length>2048||typeof secret!=='string'||!secret)return false;
   try{
     const body=new URLSearchParams({secret,response:token});if(ip)body.set('remoteip',ip);
