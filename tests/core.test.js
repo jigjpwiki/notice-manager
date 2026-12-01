@@ -7,7 +7,7 @@ import {generateNotice,extractTweetId} from '../src/templates.js';
 const fixture=readFileSync(new URL('./fixtures/demo.wiki',import.meta.url),'utf8');
 const parsed=parseMaster(fixture);
 const pair=parsed.notices[0];
-const confirmed={verified:true,evidence:'公式告知を確認した架空のテスト',announcedAt:'2026-12-01',saleEndAt:'2026-12-24 23:59:59',topEligible:true};
+const confirmed={verified:true,evidence:'公式告知を確認した架空のテスト',announcedAt:'2026-12-01',saleEndAt:'2026-12-24 23:59:59',topEligible:true,topPolicy:'weekly-redisplay'};
 test('ignore indented examples and preserve original source',()=>{assert.equal(parsed.source,fixture);assert.equal(parsed.sections.length,6);assert.equal(parsed.notices.length,5);for(const s of parsed.sections)assert.equal(fixture.slice(s.start,s.end),s.raw);assert.ok(!parsed.sections[1].raw.includes('保持するコメント'));});
 test('pair independent of anchor and PERSON order',()=>{assert.equal(pair.format,'pair');assert.equal(pair.sections.length,2);assert.deepEqual(pair.issues,[]);assert.deepEqual(pair.persons,['サンプルA','サンプルB']);assert.equal(parsed.notices[1].format,'open-only');assert.deepEqual(parsed.notices[1].issues,[]);});
 test('legacy and missing pair held; no year inferred',()=>{assert.ok(parsed.notices.at(-1).issues.length);assert.ok(parsed.notices[3].protectedNotice);assert.ok(parsed.notices[3].issues.includes('unmatched-open'));assert.deepEqual(parsed.notices[1].deadlineCandidates,[]);assert.ok(parseTags('TYPE:NEWS BOX:PN PERSON: FRONT:ON').issues.includes('invalid-value:PERSON'));});
@@ -21,3 +21,11 @@ test('event requires end and archive confirmation, paid archive expires at sale 
 const draft={title:'記念グッズ発売',box:'PD',type:'GOODSLIMIT',persons:['サンプルA','サンプルB'],front:true,boxTop:true,url:'https://x.com/example/status/123456789012',announcedAt:'2026-12-01',saleEndAt:'2026-12-24 23:59:59'};
 test('generated pair reparses, multi-person, no public write',()=>{const result=parseMaster(generateNotice(draft));assert.equal(result.notices.length,1);assert.equal(result.notices[0].format,'pair');assert.deepEqual(result.notices[0].issues,[]);assert.equal(parseMaster(generateNotice({...draft,front:false,boxTop:false})).notices[0].format,'open-only');});
 test('reject injection and invalid URLs/dates',()=>{assert.throws(()=>generateNotice({...draft,title:'bad\n*Injected'}));assert.throws(()=>generateNotice({...draft,url:'https://x.com.evil.test/u/status/123'}));assert.throws(()=>generateNotice({...draft,saleEndAt:'2026-02-30 23:59:59'}));assert.equal(extractTweetId('https://twitter.com/a/status/123?s=20'),'123');});
+
+test('undecided or continuous top policy preserves manual flags while expiry remains active',()=>{
+  for(const topPolicy of [undefined,'manual','continuous']){
+    assert.equal(evaluate(pair,{...confirmed,topPolicy},jst('2026-12-10')).desiredBoxTop,null);
+    assert.equal(evaluate({...pair,boxTop:'OFF'},{...confirmed,topPolicy},jst('2026-12-20')).desiredBoxTop,null);
+    assert.equal(evaluate(pair,{...confirmed,topPolicy},jst('2026-12-25')).action,'expire');
+  }
+});

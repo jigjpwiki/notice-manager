@@ -43,7 +43,7 @@ export function evaluate(notice,confirmed={},now=Date.now()){
   if(announced!==null&&expires<announced)return hold('告知日と期限が矛盾');
   if(now>=expires)return {action:'expire',reason:'確認済み掲載期限に到達',expiresAt:expires,desiredBoxTop:null};
   // Only explicitly opted-in top listings; current OFF alone is never evidence.
-  if(confirmed.topEligible===true&&confirmed.topPinned!==true&&['ON','OFF'].includes(notice.boxTop)){
+  if(confirmed.topPolicy==='weekly-redisplay'&&confirmed.topEligible===true&&confirmed.topPinned!==true&&['ON','OFF'].includes(notice.boxTop)){
     if(announced===null)return hold('トップ表示の告知日が未確定');
     if(now<announced)return hold('告知日前');
     windows.push([announced,announced+7*DAY]);

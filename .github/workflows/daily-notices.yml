@@ -1,0 +1,24 @@
+name: Daily notice check
+on:
+  schedule:
+    - cron: '0 18 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: notice-wiki-read
+  cancel-in-progress: false
+jobs:
+  check:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm run wiki:daily
+        env:
+          WIKI_API_BASE_URL: https://api.wikiwiki.jp/jigjp
+          WIKI_PASSWORD: ${{ secrets.WIKI_PASSWORD }}

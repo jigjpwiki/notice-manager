@@ -1,0 +1,60 @@
+// Pure snapshot-based previews. Not a writer. Never normalize unrelated bytes.
+import {parseMaster} from './parser.js';
+import {generateNotice} from './templates.js';
+function select(parsed,id){
+  const n=parsed.notices.find(x=>x.id===id);
+  if(!n||n.issues.length||n.protectedNotice)throw Error('このお知らせは構造または保護対象の確認が必要です。');
+  const parts=n.sections.map(i=>parsed.sections[i]);
+  if(parts.some(s=>parsed.source.slice(s.start,s.end)!==s.raw))throw Error('元ソースが一致しません。');
+  return {n,parts};
+}
+function finish(parsed,patches,kind){
+  let after=parsed.source;
+  for(const p of [...patches].sort((a,b)=>b.start-a.start)){
+    if(after.slice(p.start,p.end)!==p.before)throw Error('差分の範囲が一致しません。');
+    after=after.slice(0,p.start)+p.after+after.slice(p.end);
+  }
+  return {kind,patches,after,changed:after!==parsed.source};
+}
+export function previewDelete(parsed,id){
+  const {parts}=select(parsed,id);
+  // The selected source is shown in full. Adjacent comments and separators are not touched.
+  return finish(parsed,parts.map(s=>({start:s.start,end:s.end,before:s.raw,after:''})),'delete');
+}
+export function previewFlags(parsed,id,flags){
+  const {n,parts}=select(parsed,id);
+  const pairs=Object.entries(flags);
+  if(!pairs.length||pairs.some(([k,v])=>!['FRONT','BOXTOP'].includes(k)||!['ON','OFF'].includes(v)))throw Error('掲載先の指定が不正です。');
+  if(n.format==='open-only'&&pairs.some(([,v])=>v==='ON'))throw Error('個人専用形式を他の掲載先に変更するには形式確認が必要です。');
+  const patches=parts.map(s=>{
+    let first=true;
+    const after=s.raw.replace(/^[^\r\n]*/,line=>{
+      return line.replace(/&null\{([^{}]*)\};/,(_,body)=>{
+        for(const [k,v] of pairs){
+          const pattern=new RegExp('(^|\\s)'+k+':(?:ON|OFF)(?=\\s|$)','g');
+          if([...body.matchAll(pattern)].length!==1)throw Error('既存の掲載先識別子が見つかりません。');
+          body=body.replace(pattern,(_,prefix)=>prefix+k+':'+v);
+        }
+        return '&null{'+body+'};';
+      });
+    });
+    return {start:s.start,end:s.end,before:s.raw,after};
+  });
+  const plan=finish(parsed,patches,'edit');
+  if(parseMaster(plan.after).notices.length!==parsed.notices.length)throw Error('変更後の構造が一致しません。');
+  return plan;
+}
+export function previewCreate(parsed,draft){
+  let source=generateNotice(draft);
+  const generated=parseMaster(source);
+  if(generated.notices.length!==1||generated.notices[0].issues.length)throw Error('生成結果の構造が不正です。');
+  if(parsed.notices.some(n=>n.tweetIds.some(id=>generated.notices[0].tweetIds.includes(id))))throw Error('同じ投稿IDが登録済みです。重複を確認してください。');
+  if(!parsed.sections.length)throw Error('登録位置を確認できません。');
+  // Insert after the last recognized notice, before any trailing document notes.
+  const end=parsed.sections.at(-1).end;
+  const eol=parsed.source.includes('\r\n')?'\r\n':'\n';
+  source=source.trimEnd().replace(/\r?\n/g,eol);
+  const plan=finish(parsed,[{start:end,end,before:'',after:eol+eol+source+eol}],'create');
+  if(parseMaster(plan.after).notices.length!==parsed.notices.length+1)throw Error('追加後の構造が一致しません。');
+  return plan;
+}

@@ -10,6 +10,7 @@
     "test": "node --test",
     "dev": "node --env-file-if-exists=.env src/server.js",
     "inspect": "node src/cli.js",
-    "wiki:check": "node --env-file-if-exists=.env src/check-wiki.js"
+    "wiki:check": "node --env-file-if-exists=.env src/check-wiki.js",
+    "wiki:daily": "node --env-file-if-exists=.env src/daily-check.js"
   }
 }
