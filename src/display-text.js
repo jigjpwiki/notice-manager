@@ -3,7 +3,7 @@ export function displayWikiText(value){
  let s=String(value??'');
  s=s.replace(/&new\([^)]*\)\{[^{}]*\};/g,'');
  // Remove nested countdown annotations as a unit, when they match the existing syntax.
- s=s.replace(/&size\([^)]*\)\{（あと&countdown\([^)]*\)\{(?:&color\([^)]*\)\{[^{}]*\};|[^{}])*?\};）\};/g,'');
+ s=s.replace(/&size\([^)]*\)\{（あと&countdown\([^)]*\)\{(?:&color\([^)]*\)\{[^{}]*\};|[^{}])*?\};(?:\};）|）\};|）)/g,'');
  for(let i=0;i<8;i++){
    const next=s.replace(/&(?:color|size|bold|italic)\([^)]*\)\{([^{}]*)\};/g,'$1');
    if(next===s)break;s=next;

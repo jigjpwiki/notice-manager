@@ -149,7 +149,7 @@ async function submitOperation(operation){
   try{
     let res;try{res=await postOperation(pending);}catch(e){if(e.message.includes('ボット確認')){pending=null;try{localStorage.removeItem('notice-pending-id');}catch{}showReceipt({state:'rejected'});$('receiptMessage').textContent=e.message;return;}throw e;}
     const result=await res.json();
-    if(res.status===202&&result.durablyAccepted===true){pending=null;try{localStorage.removeItem('notice-pending-id');}catch{}showReceipt(result);await refreshHistory();}
+    if(res.status===202&&result.durablyAccepted===true){historyEntries=[result,...historyEntries.filter(x=>x.operationId!==result.operationId)];pending=null;try{localStorage.removeItem('notice-pending-id');}catch{}showReceipt(result);await refreshHistory();}
     else if([400,403,409,413,415,429,503].includes(res.status)&&['invalid-operation','idempotency-conflict','too-large','invalid-content-type','queue-full','submissions-disabled','queue-blocked','daily-limit','bot-check-failed','session-required','rate-identity-unavailable','request-unavailable'].includes(result.error)){pending=null;try{localStorage.removeItem('notice-pending-id');}catch{}showReceipt({state:'rejected'});$('receiptMessage').textContent+=' '+(result.error==='bot-check-failed'?'Bot確認に失敗しました。もう一度登録してください。'+(result.detail?'（'+result.detail+'）':''):result.error);}
     else showReceipt({state:'acceptance_unknown'});
   }catch{showReceipt({state:'acceptance_unknown'});}
@@ -187,7 +187,7 @@ async function refreshHistory(){
   }catch{$('historyMessage').textContent='履歴の取得に失敗しました。';}finally{historyBusy=false;}
 }
 function historyLabel(item){return ({accepted:'受付済み',dispatching:'実行準備中',queued:'実行待ち',running:item.dryRun?'検証中':'反映中',validated:'検証完了（未反映）',verified:'反映完了',conflict:'編集競合',failed:'処理失敗',write_unverified:'反映要確認'})[item.state]??submissionStatus(item).title;}
-setInterval(()=>{if(!document.hidden&&capabilities.submissions&&(view==='history'||historyEntries.some(x=>['accepted','dispatching','queued','running'].includes(x.state))))refreshHistory();},5000);
+setInterval(()=>{if(!document.hidden&&capabilities.submissions&&(view==='history'||!!receiptId||historyEntries.some(x=>['accepted','dispatching','queued','running'].includes(x.state))))refreshHistory();},5000);
 $('reloadHistory').onclick=refreshHistory;
 async function initSubmission(){
   try{const res=await fetch('/api/capabilities');if(res.ok)capabilities=await res.json();}catch{}
