@@ -16,8 +16,8 @@ test('unknown PUT never replayed',async()=>{let writes=0;const result=await exec
 function storage(){const m=new Map();let alarm=null;return {m,get:async k=>structuredClone(m.get(k)),put:async(k,v)=>{if(typeof k==='string')m.set(k,structuredClone(v));else for(const [key,val] of Object.entries(k))m.set(key,structuredClone(val));},getAlarm:async()=>alarm,setAlarm:async n=>{alarm=n;},list:async()=>m};}
 test('accept persists record and alarm; same ID replay and owner isolation; one claim',async()=>{
  const s=storage(),q=new NoticeQueue({storage:s,blockConcurrencyWhile:fn=>fn()},{SUBMISSIONS_ENABLED:'true',GITHUB_TOKEN:'fake',SYNC_TOKEN:'x'.repeat(32)});
- const a=await q.accept(input,'a');assert.equal(a.status,202);assert.ok((await a.json()).durablyAccepted);assert.ok(await s.getAlarm());assert.equal((await s.get('pending')).length,1);
- assert.equal((await q.accept(input,'a')).status,202);assert.equal((await q.accept(input,'b')).status,409);
+ const a=await q.accept(input,'a','a'.repeat(64));assert.equal(a.status,202);assert.ok((await a.json()).durablyAccepted);assert.ok(await s.getAlarm());assert.equal((await s.get('pending')).length,1);
+ assert.equal((await q.accept(input,'a','a'.repeat(64))).status,202);assert.equal((await q.accept(input,'b','b'.repeat(64))).status,409);
  assert.equal((await q.next()).id,id);
  const c=await q.internal('/claim',{operationId:id,runId:'123'});assert.equal((await c.json()).claimed,true);
  assert.equal((await (await q.internal('/claim',{operationId:id,runId:'124'})).json()).claimed,false);
@@ -25,4 +25,4 @@ test('accept persists record and alarm; same ID replay and owner isolation; one 
  assert.equal((await q.internal('/finish',{operationId:id,runId:'123',state:'validated',reason:'dry-run'})).status,200);
  assert.equal((await q.get(id)).state,'validated');assert.equal(await q.next(),null);
 });
-test('disabled queue never accepts new operation',async()=>{const s=storage(),q=new NoticeQueue({storage:s,blockConcurrencyWhile:fn=>fn()},{});assert.equal((await q.accept(input,'a')).status,503);assert.equal(await s.get('pending'),undefined);});
+test('disabled queue never accepts new operation',async()=>{const s=storage(),q=new NoticeQueue({storage:s,blockConcurrencyWhile:fn=>fn()},{});assert.equal((await q.accept(input,'a','a'.repeat(64))).status,503);assert.equal(await s.get('pending'),undefined);});

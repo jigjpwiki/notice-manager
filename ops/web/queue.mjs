@@ -1,16 +1,17 @@
 import {normalizeOperation,validId,hash} from '../../src/operation.js';
+import {createWikiReader,WikiError} from '../../src/wiki.js';
 const ACTIVE=new Set(['accepted','dispatching','queued','running']);
 const TERMINAL=new Set(['validated','verified','conflict','failed','write_unverified']);
 const MIN=60000,MAX_PENDING=50;
 const response=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store'}});
 const publicRecord=o=>({operationId:o.operationId,kind:o.input.kind,title:o.input.draft?.title??(o.input.kind==='delete'?'掲載終了':'掲載先変更'),state:o.state,durablyAccepted:true,createdAt:o.createdAt,updatedAt:o.updatedAt,runId:o.runId??null,dryRun:o.dryRun,reason:o.reason??null});
 export class NoticeQueue {
-  constructor(ctx,env){this.ctx=ctx;this.env=env;this.s=ctx.storage;}
+  constructor(ctx,env){this.ctx=ctx;this.env=env;this.s=ctx.storage;this.reader=createWikiReader({env,cacheMs:60000});}
   lock(fn){return this.ctx.blockConcurrencyWhile(fn);}
   async get(id){return this.s.get('op:'+id);}
   async save(o){o.updatedAt=Date.now();await this.s.put('op:'+o.operationId,o);}
   async wake(ms=1000){const target=Date.now()+ms,current=await this.s.getAlarm();if(current===null||current<=Date.now()||current>target)await this.s.setAlarm(target);}
-  async accept(body,owner){
+  async accept(body,owner,rateKey){
     const input=normalizeOperation(body),digest=await hash(JSON.stringify(input));
     return this.lock(async()=>{
       const existing=await this.get(input.operationId);
@@ -23,10 +24,18 @@ export class NoticeQueue {
       if(pending.length>=MAX_PENDING)return response({error:'queue-full'},429);
       if(await this.s.get('blocked'))return response({error:'queue-blocked'},503);
       if(this.env.SUBMISSIONS_ENABLED!=='true'||!this.env.GITHUB_TOKEN||!this.env.SYNC_TOKEN||this.env.SYNC_TOKEN.length<32)return response({error:'submissions-disabled'},503);
+      // Anonymous submissions are bounded globally and per network identity per UTC day.
+      const day=new Date().toISOString().slice(0,10);
+      let quota=await this.s.get('public-quota');
+      if(quota?.day!==day)quota={day,total:0,networks:{}};
+      if(!/^[a-f0-9]{64}$/.test(rateKey??''))return response({error:'rate-identity-unavailable'},503);
+      const count=quota.networks[rateKey]??0;
+      if(quota.total>=50||count>=10)return response({error:'daily-limit'},429);
+      quota.total++;quota.networks[rateKey]=count+1;
       const record={operationId:input.operationId,input,owner,digest,state:'accepted',createdAt:Date.now(),updatedAt:Date.now(),attempts:0,dryRun:this.env.WIKI_WRITE_ENABLED!=='true'};
       // Set the persistent alarm before recording acceptance. If the subsequent save fails, no 202.
       await this.wake();
-      await this.s.put({['op:'+input.operationId]:record,pending:[...pending,input.operationId]});
+      await this.s.put({['op:'+input.operationId]:record,pending:[...pending,input.operationId],'public-quota':quota});
       return response(publicRecord(record),202);
     });
   }
@@ -105,8 +114,12 @@ export class NoticeQueue {
   async fetch(req){
     try{
       const path=new URL(req.url).pathname,owner=req.headers.get('X-Editor');
+      if(path==='/master'&&req.method==='GET'){
+        try{return response(await this.reader.getMaster());}catch(e){return response({error:e instanceof WikiError?e.code:'operation-failed'},e.code==='not_configured'?503:e.code==='rate_limited'?429:502);}
+      }
+      if(!owner&&path.startsWith('/operations'))return response({error:'session-required'},403);
       if(path==='/operations'&&req.method==='GET')return this.list(owner);
-      if(path==='/operations'&&req.method==='POST')return this.accept(await req.json(),owner);
+      if(path==='/operations'&&req.method==='POST')return this.accept(await req.json(),owner,req.headers.get('X-Rate-Key'));
       if(path.startsWith('/operations/')&&req.method==='GET'){
         const id=path.split('/').at(-1),o=validId(id)?await this.get(id):null;
         return o&&o.owner===owner?response(publicRecord(o)):response({error:'not-found'},404);

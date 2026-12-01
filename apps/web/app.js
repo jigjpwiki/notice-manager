@@ -96,6 +96,24 @@ $('draftForm').addEventListener('submit',e=>{
 $('copy').onclick=async()=>{if(!$('output').value)return;try{await navigator.clipboard.writeText($('output').value);$('draftError').textContent='コピーしました。';}catch{$('output').select();$('draftError').textContent='選択したソースをコピーしてください。';}};
 
 const formSubmit=draftForm.querySelector('button[type=submit]');
+let challengeWidget=null,challengeResolve=null,challengeReject=null,challengeLoading=null;
+function challenge(){
+  if(!capabilities.siteKey)return Promise.reject(Error('ボット確認の設定がありません。'));
+  if(!challengeLoading)challengeLoading=new Promise((resolve,reject)=>{
+    if(window.turnstile){resolve();return;}
+    const script=document.createElement('script');script.src='https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';script.onload=resolve;script.onerror=()=>{challengeLoading=null;reject(Error('ボット確認を読み込めませんでした。'));};document.head.append(script);
+  });
+  return challengeLoading.then(()=>new Promise((resolve,reject)=>{
+    challengeResolve=resolve;challengeReject=reject;
+    const fail=()=>{challengeResolve=null;challengeReject=null;reject(Error('ボット確認を完了できませんでした。'));};
+    try{
+      if(challengeWidget!==null)window.turnstile.remove(challengeWidget);
+      challengeWidget=window.turnstile.render('#challengeWidget',{sitekey:capabilities.siteKey,action:'notice_submit',execution:'execute',appearance:'interaction-only',callback:token=>{challengeResolve=null;challengeReject=null;resolve(token);},'error-callback':fail,'expired-callback':fail,'timeout-callback':fail});
+      window.turnstile.execute(challengeWidget);
+    }catch{fail();}
+  }));
+}
+async function postOperation(operation){const challengeToken=await challenge();return fetch('/api/operations',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...operation,challengeToken}),signal:AbortSignal.timeout(15000)});}
 function showReceipt(result){
   const s=submissionStatus(result);receiptComplete=s.canLeave;
   $('receipt').hidden=false;$('receiptTitle').textContent=s.title;
@@ -111,12 +129,12 @@ async function submitOperation(operation){
   if(busy||pending||receiptComplete)return;
   pending={...operation,operationId:crypto.randomUUID()};
   try{localStorage.setItem('notice-pending-id',pending.operationId);}catch{}
-  busy=true;showReceipt({state:'saving'});$('receipt').scrollIntoView({block:'start',behavior:'smooth'});
+  busy=true;showReceipt({state:'validating'});$('receipt').scrollIntoView({block:'start',behavior:'smooth'});
   try{
-    const res=await fetch('/api/operations',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(pending),signal:AbortSignal.timeout(15000)});
+    let res;try{res=await postOperation(pending);}catch(e){if(e.message.includes('ボット確認')){pending=null;try{localStorage.removeItem('notice-pending-id');}catch{}showReceipt({state:'rejected'});$('receiptMessage').textContent=e.message;return;}throw e;}
     const result=await res.json();
     if(res.status===202&&result.durablyAccepted===true){pending=null;try{localStorage.removeItem('notice-pending-id');}catch{}showReceipt(result);await refreshHistory();}
-    else if([400,409,413,415,429,503].includes(res.status)&&['invalid-operation','idempotency-conflict','too-large','invalid-content-type','queue-full','submissions-disabled','queue-blocked'].includes(result.error)){pending=null;try{localStorage.removeItem('notice-pending-id');}catch{}showReceipt({state:'rejected'});$('receiptMessage').textContent+=' '+result.error;}
+    else if([400,403,409,413,415,429,503].includes(res.status)&&['invalid-operation','idempotency-conflict','too-large','invalid-content-type','queue-full','submissions-disabled','queue-blocked','daily-limit','bot-check-failed','session-required','rate-identity-unavailable','request-unavailable'].includes(result.error)){pending=null;try{localStorage.removeItem('notice-pending-id');}catch{}showReceipt({state:'rejected'});$('receiptMessage').textContent+=' '+result.error;}
     else showReceipt({state:'acceptance_unknown'});
   }catch{showReceipt({state:'acceptance_unknown'});}
   finally{busy=false;formSubmit.disabled=!!pending||receiptComplete;$('confirmChange').disabled=!!pending||receiptComplete;}
@@ -128,7 +146,7 @@ async function checkReceipt(){
     const res=await fetch('/api/operations/'+encodeURIComponent(pending.operationId),{cache:'no-store'});
     if(res.ok){const result=await res.json();if(result.durablyAccepted===true){pending=null;try{localStorage.removeItem('notice-pending-id');}catch{}showReceipt(result);await refreshHistory();return;}}
     // A same-ID resubmission is explicit; do not invent a new ID.
-    if(res.status===404&&pending.kind){const reply=await fetch('/api/operations',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(pending)});if(reply.status===202){const result=await reply.json();if(result.durablyAccepted===true){pending=null;try{localStorage.removeItem('notice-pending-id');}catch{}showReceipt(result);await refreshHistory();return;}}}
+    if(res.status===404&&pending.kind){const reply=await postOperation(pending);if(reply.status===202){const result=await reply.json();if(result.durablyAccepted===true){pending=null;try{localStorage.removeItem('notice-pending-id');}catch{}showReceipt(result);await refreshHistory();return;}}}
     showReceipt({state:'acceptance_unknown'});
     if(res.status===404&&!pending.kind){$('receiptMessage').textContent='受付記録がありません。入力内容は再訪前のため保持されていません。時間をおいて確認してください。';}
   }catch{showReceipt({state:'acceptance_unknown'});}

@@ -8,13 +8,6 @@
     "binding": "ASSETS",
     "run_worker_first": true
   },
-  "vars": {
-    "SUBMISSIONS_ENABLED": "false",
-    "WIKI_WRITE_ENABLED": "false",
-    "ACCESS_ISSUER": "https://jigjpwiki.cloudflareaccess.com",
-    "ACCESS_AUD": "",
-    "EDITOR_EMAILS": ""
-  },
   "durable_objects": {
     "bindings": [
       {
@@ -30,5 +23,7 @@
         "NoticeQueue"
       ]
     }
-  ]
+  ],
+  "preview_urls": false,
+  "keep_vars": true
 }

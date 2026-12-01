@@ -12,7 +12,7 @@
 
 ## 実行方式（採用候補）
 
-ブラウザ → 認証付き管理API → 永続操作レコード → 起動処理 → GitHub Actions → 共通writer → Wiki → 結果記録。
+ブラウザ → 公開編集API（匿名受付・ボット対策） → 永続操作レコード → 起動処理 → GitHub Actions → 共通writer → Wiki → 結果記録。
 
 初期案はCloudflare Durable Objectsの永続ストレージで操作ID・入力・受付状態を保存し、永続的な起動予定（Alarm等）を確保する。永続受付と復旧経路の両方が確立したことを確認してからHTTP 202を返す。これが離脱可能の境界。ページやブラウザの生存を前提にしない。waitUntilだけで実行保証としない。
 
@@ -43,8 +43,8 @@ accepted以降を表示するためには、操作IDと永続受付の確証が�
 
 ## API契約（未実装）
 
-- POST /api/operations: 1件分の構造化入力、操作種別、idempotency key、確認済み条件を受け取る。公開APIは認証・権限・CSRF対策必須。
-- GET /api/operations/:id: 実際の受付・起動・実行・検証状態。操作所有者または管理者のみ。
+- POST /api/operations: 1件分の構造化入力、操作種別、idempotency key、確認済み条件を受け取る。公開APIは匿名セッション、ボット検証、レート制限、同一Origin検証必須。
+- GET /api/operations/:id: 実際の受付・起動・実行・検証状態。同じブラウザの匿名セッションのみ（管理者向け内部操作は別経路）。
 - HTTP 202: 永続保存された操作と後続処理保証がある場合のみ。operationId、state、durablyAccepted=true、必要に応じてrunIdを返す。
 - 4xx: 入力エラーや競合を明示。5xx/通信断は受理されていないことの証明にはならないため、同じidempotency keyを照会する。
 - 同一idempotency keyと同じ内容は既存の操作を返す。異なる内容は拒否。重複検出は投稿IDだけではなく告知内容・対象・既存操作も照合。
@@ -70,4 +70,4 @@ accepted以降を表示するためには、操作IDと永続受付の確証が�
 
 ## 現段階
 
-永続キュー、AlarmによるActions起動、1件単位のclaim、処理結果記録、登録UI、掲載先編集・削除の依頼、writerの初期実装を追加。Cloudflare未デプロイ。受付・書込は初期値無効。検証モードでの実環境試験を経て書込を有効化する。詳細は[導入手順](web-deploy.md)。
+永続キュー、AlarmによるActions起動、1件単位のclaim、処理結果記録、登録UI、掲載先編集・削除の依頼、writerの初期実装を追加。初回Cloudflareデプロイ成功。公開編集版ではログイン不要とし、Turnstileと匿名受付・件数制限で保護する。受付・書込は初期値無効。検証モードでの実環境試験を経て書込を有効化する。詳細は[導入手順](web-deploy.md)。
