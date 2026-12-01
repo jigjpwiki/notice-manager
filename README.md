@@ -11,7 +11,17 @@
 - `npm run dev` — http://127.0.0.1:4173 でローカル管理画面を起動。
 - `npm run inspect -- /path/to/master.wiki` — Wikiソースの読み取り専用解析。
 
-この版はファイル読込、一覧・詳細、期限判定の純粋関数、X URLからのWiki記法生成まで。実マスターへのネットワーク接続、DB、認証、公開、自動削除は未実装。実データを公開リポジトリへ追加しない。
+この版はファイル読込、一覧・詳細、期限判定の純粋関数、X URLからのWiki記法生成、実マスターの読み取り専用API接続に対応。DB、Web管理画面の本番認証、公開、自動削除は未実装。実データを公開リポジトリへ追加しない。
+
+### Wiki APIの接続
+
+[接続手順・安全仕様](docs/wiki-connection.md)
+
+ローカルでは .env.example を .env にコピーし、WIKI_PASSWORD に既存のWIKIWIKI API認証パスワードを設定する。秘密値をチャットやコミットに入れない。
+
+- `npm run wiki:check` — 実マスター取得・解析の集計だけを表示。
+- `npm run dev` — 起動後ブラウザで自動取得。「Wikiから取得」で再取得。
+- GitHub Actionsの接続確認は、このリポジトリのActions Secret WIKI_PASSWORD を設定して手動実行する。ローカル .env とは別設定。
 
 ## 1. 背景と目的
 

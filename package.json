@@ -8,7 +8,8 @@
   },
   "scripts": {
     "test": "node --test",
-    "dev": "node src/server.js",
-    "inspect": "node src/cli.js"
+    "dev": "node --env-file-if-exists=.env src/server.js",
+    "inspect": "node src/cli.js",
+    "wiki:check": "node --env-file-if-exists=.env src/check-wiki.js"
   }
 }
