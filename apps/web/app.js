@@ -6,6 +6,7 @@ import {previewCreate,previewFlags,previewDelete} from '/src/edit-preview.js';
 import {submissionStatus} from '/src/submission-status.js';
 import {fingerprint} from '/src/operation.js';
 import {displayWikiText} from '/src/display-text.js';
+import {personNames,personOptions,personSearchTerms,normalizePersonInput} from '/src/person-names.js';
 const $=id=>document.getElementById(id);
 let snapshot=null,selected=null,loadVersion=0,liveSnapshot=false,capabilities={submissions:false},pending=null,busy=false,changeOperation=null,receiptComplete=false,view='list',editorView='draft',receiptOrigin='draft',historyBusy=false,historyEntries=[],receiptId=null;
 const el=(tag,text)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;return e;};
@@ -15,7 +16,7 @@ for(const [k,v] of Object.entries(BOXES)){
 $('draftBox').value='PD';
 function load(source,origin='ファイル',fetchedAt=null,cached=false){
   snapshot=parseMaster(source);liveSnapshot=origin==='WIKIWIKI API';selected=null;$('detailPane').hidden=true;
-  $('knownPersons').replaceChildren(...[...new Set(snapshot.notices.flatMap(n=>n.persons))].sort((a,b)=>a.localeCompare(b,'ja')).map(x=>el('option',x)));
+  syncPersonOptions();
   $('message').textContent=snapshot.unknown.length?'未知の見出し '+snapshot.unknown.length+' 件。変更対象にはしません。':'';
   $('sourceStatus').textContent=origin+(fetchedAt?' · '+new Date(fetchedAt).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})+' JST'+(cached?'（キャッシュ）':''):'');
   $('count').textContent=snapshot.notices.length;
@@ -27,8 +28,8 @@ function render(){
   const q=$('search').value.toLowerCase(),box=$('boxFilter').value;
   $('rows').replaceChildren();
   if(!snapshot)return;
-  for(const n of snapshot.notices.filter(n=>(!box||box===n.box)&&(!$('onlyReview').checked||n.issues.length)&&[displayWikiText(n.title),n.title,n.category,...n.persons].join(' ').toLowerCase().includes(q))){
-    const tr=el('tr'),td=el('td'),button=el('button',displayWikiText(n.title));button.type='button';button.addEventListener('click',()=>detail(n));td.append(button,el('small',n.persons.join(' / ')||displayWikiText(n.category)));const state=el('td'),pill=el('span',candidateLabel(n));pill.className='tableState '+assessCandidate(n).status;state.append(pill);const open=el('button','詳細 ›');open.className='rowAction';open.onclick=()=>detail(n);const action=el('td');action.append(open);tr.append(td,el('td',BOXES[n.box]??'不明'),el('td',n.announcedCandidates.join(' / ')||'—'),el('td',n.deadlineCandidates.join(' / ')||'—'),state,action);tr.classList.toggle('selected',selected===n.id);$('rows').append(tr);
+  for(const n of snapshot.notices.filter(n=>(!box||box===n.box)&&(!$('onlyReview').checked||n.issues.length)&&[displayWikiText(n.title),n.title,n.category,...personSearchTerms(n.box,n.persons)].join(' ').toLowerCase().includes(q))){
+    const tr=el('tr'),td=el('td'),button=el('button',displayWikiText(n.title));button.type='button';button.addEventListener('click',()=>detail(n));td.append(button,el('small',personNames(n.box,n.persons).join(' / ')||displayWikiText(n.category)));const state=el('td'),pill=el('span',candidateLabel(n));pill.className='tableState '+assessCandidate(n).status;state.append(pill);const open=el('button','詳細 ›');open.className='rowAction';open.onclick=()=>detail(n);const action=el('td');action.append(open);tr.append(td,el('td',BOXES[n.box]??'不明'),el('td',n.announcedCandidates.join(' / ')||'—'),el('td',n.deadlineCandidates.join(' / ')||'—'),state,action);tr.classList.toggle('selected',selected===n.id);$('rows').append(tr);
   }
   if(!$('rows').children.length){const tr=el('tr'),td=el('td','該当するお知らせがありません');td.colSpan=6;td.className='empty';tr.append(td);$('rows').append(tr);}
 }
@@ -42,7 +43,7 @@ function showPlan(plan,operation=null){
 }
 $('closeChange').onclick=()=>{if(changeOperation)closeEditor();else openEditor('draft');};
 function detail(n){
-  selected=n.id;$('detailPane').hidden=false;render();const panel=$('detail');panel.replaceChildren(el('h3',displayWikiText(n.title)),el('p',displayWikiText(n.category)),el('p','告知日候補: '+(n.announcedCandidates.join(' / ')||'なし')),el('p','期限候補: '+(n.deadlineCandidates.join(' / ')||'なし')),el('p','FRONT: '+(n.front??'—')+' / BOXTOP: '+(n.boxTop??'—')),el('p','判定: '+evaluate(n).reason));
+  selected=n.id;$('detailPane').hidden=false;render();const panel=$('detail');panel.replaceChildren(el('h3',displayWikiText(n.title)),el('p',displayWikiText(n.category)),el('p','対象ライバー: '+(personNames(n.box,n.persons).join(' / ')||'指定なし')),el('p','告知日候補: '+(n.announcedCandidates.join(' / ')||'なし')),el('p','期限候補: '+(n.deadlineCandidates.join(' / ')||'なし')),el('p','FRONT: '+(n.front??'—')+' / BOXTOP: '+(n.boxTop??'—')),el('p','判定: '+evaluate(n).reason));
   if(n.issues.length)panel.append(el('p',n.issues.join(' / ')));
   if(!n.issues.length&&!n.protectedNotice){
     const controls=el('div');controls.className='editControls';
@@ -57,7 +58,7 @@ function detail(n){
     }
     const del=el('button','削除内容を確認');del.type='button';del.className='danger';del.onclick=async()=>{try{showPlan(previewDelete(snapshot,n.id),{kind:'delete',target:await fingerprint(snapshot,n)});error.textContent='';}catch(e){error.textContent=e.message;}};controls.append(del,error);panel.append(controls);
   }
-  const raw=el('details');raw.append(el('summary','Wiki記法（詳細）'),el('pre',n.sections.map(i=>snapshot.sections[i].raw).join('\n\n')));panel.append(raw);
+  const raw=el('details');raw.append(el('summary','Wiki記法（詳細）'),el('p','PERSON: '+(n.persons.join(' / ')||'なし')),el('pre',n.sections.map(i=>snapshot.sections[i].raw).join('\n\n')));panel.append(raw);
 }
 $('file').addEventListener('change',async e=>{const file=e.target.files?.[0];if(file){const version=++loadVersion;if(file.size>2_000_000){$('message').textContent='ファイルが大きすぎます（2 MBまで）';return;}try{const source=await file.text();if(version===loadVersion)load(source,'ローカルファイル');}catch{if(version===loadVersion)$('message').textContent='ファイルの読み込みに失敗';}}});
 $('demo').addEventListener('click',async()=>{const version=++loadVersion;try{const res=await fetch('/demo.wiki');if(!res.ok)throw Error('サンプルの取得に失敗');const source=await res.text();if(version===loadVersion)load(source,'サンプル（架空データ）');}catch(e){if(version===loadVersion)$('message').textContent=e.message;}});
@@ -98,13 +99,19 @@ const draftForm=$('draftForm');
 const dateField=draftForm.elements.namedItem('announcedAt');
 const parts=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Tokyo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 dateField.value=parts;
-function syncDraftFields(){const limited=draftForm.elements.namedItem('type').value==='GOODSLIMIT';$('saleEndLabel').hidden=!limited;draftForm.elements.namedItem('saleEndAt').required=limited;}
+function syncPersonOptions(){
+ const field=$('personInput'),box=$('draftBox').value,parts=field.value.split(/[,、]/),prefix=parts.length>1?parts.slice(0,-1).map(x=>x.trim()).filter(Boolean).join('、')+'、':'';
+ $('knownPersons').replaceChildren(...personOptions(box,snapshot?.notices??[]).filter(name=>!normalizePersonInput(box,prefix).includes(name)).map(name=>{const option=el('option');option.value=prefix+name;option.label=personSearchTerms(box,[name]).filter(x=>x!==name).join(' / ');return option;}));
+}
+$('draftBox').addEventListener('change',()=>{const field=$('personInput');if(field.value){field.value='';$('draftError').textContent='所属を変更したため、対象ライバーの選択をリセットしました。';}syncPersonOptions();});
+$('personInput').addEventListener('input',syncPersonOptions);
+function syncDraftFields(){syncPersonOptions();const limited=draftForm.elements.namedItem('type').value==='GOODSLIMIT';$('saleEndLabel').hidden=!limited;draftForm.elements.namedItem('saleEndAt').required=limited;}
 draftForm.elements.namedItem('type').addEventListener('change',syncDraftFields);syncDraftFields();
 $('draftForm').addEventListener('submit',e=>{
   e.preventDefault();$('draftError').textContent='';$('output').value='';
   const f=new FormData(e.target),get=k=>String(f.get(k)??'');
   let end=get('saleEndAt').replace('T',' ');if(end.length===16)end+=':00';
-  try{const draft={url:get('url'),title:get('title'),box:get('box'),type:get('type'),persons:get('persons').split(/[,、]/).map(x=>x.trim()).filter(Boolean),front:f.has('front'),boxTop:f.has('boxTop'),announcedAt:get('announcedAt'),saleEndAt:end};
+  try{const draft={url:get('url'),title:get('title'),box:get('box'),type:get('type'),persons:normalizePersonInput(get('box'),get('persons')),front:f.has('front'),boxTop:f.has('boxTop'),announcedAt:get('announcedAt'),saleEndAt:end};
   if(snapshot){const plan=previewCreate(snapshot,draft);$('output').value=generateNotice(draft);if(capabilities.submissions&&liveSnapshot){submitOperation({kind:'create',draft});}else showPlan(plan);}
   else{$('output').value=generateNotice(draft);$('draftError').textContent='マスター未取得のため、重複・登録位置は未確認です。';}
   }catch(err){$('draftError').textContent=err.message;}

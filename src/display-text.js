@@ -9,5 +9,11 @@ export function displayWikiText(value){
    if(next===s)break;s=next;
  }
  s=s.replace(/&#(x[0-9a-f]+|\d+);/gi,(whole,n)=>{const cp=n[0].toLowerCase()==='x'?parseInt(n.slice(1),16):Number(n);return Number.isInteger(cp)&&cp>0&&cp<=0x10ffff&&!(cp>=0xd800&&cp<=0xdfff)?String.fromCodePoint(cp):whole;});
+ s=s.replace(/\[\[([^\[\]\n>]+?)(?:>[^\[\]\n]+)?\]\]/g,'$1');
+ if(/^\s*\|/.test(s)){
+   const cells=s.split('|').slice(1).filter(x=>x.trim()&&!/^[hfc]$/.test(x.trim())).map(x=>x.replace(/^(?:(?:CENTER|LEFT|RIGHT|TOP|MIDDLE|BOTTOM):)+/i,'').replace(/''+/g,'').trim()).filter(Boolean);
+   if(cells.length)s=cells.join(' / ');
+ }
+ s=s.replace(/^(?:(?:CENTER|LEFT|RIGHT):)+/i,'').replace(/''+/g,'');
  return s.trim();
 }
