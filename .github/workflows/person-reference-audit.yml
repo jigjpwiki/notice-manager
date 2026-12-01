@@ -1,0 +1,22 @@
+name: One-time individual notice reference audit
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/person-reference-audit.yml']
+permissions:
+  contents: read
+concurrency:
+  group: notice-wiki-read
+  cancel-in-progress: false
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      WIKI_PASSWORD: ${{ secrets.WIKI_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node src/person-reference-audit-once.js
