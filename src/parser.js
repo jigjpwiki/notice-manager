@@ -103,8 +103,7 @@ export function parseMaster(source){
     const schedule=scheduleFromTags(first.tags);
     if(members.some(s=>JSON.stringify(scheduleFromTags(s.tags))!==JSON.stringify(schedule)))issues.push('schedule-pair-mismatch');
     if(hasTopSchedule(schedule)&&(format!=='pair'||!['ON','OFF'].includes(first.tags.BOXTOP)))issues.push('unsafe-top-schedule');
-    const protectedNotice=/卒業|引退|退学|活動終了|契約終了/.test(members.map(s=>s.raw).join('\n'));
-    notices.push({id:'snapshot-'+first.start,format,sections:members.map(s=>s.index),category:first.category,title:first.title,type:first.tags.TYPE??null,box:first.tags.BOX??null,persons:first.persons,front:first.tags.FRONT??null,boxTop:first.tags.BOXTOP??null,tweetIds:unique(members.flatMap(s=>s.tweetIds)),announcedCandidates:unique(members.flatMap(s=>s.dates)),deadlineCandidates:unique(members.flatMap(s=>s.deadlines)),schedule,protectedNotice,issues:unique(issues)});
+    notices.push({id:'snapshot-'+first.start,format,sections:members.map(s=>s.index),category:first.category,title:first.title,type:first.tags.TYPE??null,box:first.tags.BOX??null,persons:first.persons,front:first.tags.FRONT??null,boxTop:first.tags.BOXTOP??null,tweetIds:unique(members.flatMap(s=>s.tweetIds)),announcedCandidates:unique(members.flatMap(s=>s.dates)),deadlineCandidates:unique(members.flatMap(s=>s.deadlines)),schedule,issues:unique(issues)});
   }
   return {source,sections,notices,unknown};
 }

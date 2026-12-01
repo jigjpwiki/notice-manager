@@ -24,7 +24,6 @@ export function generateNotice(draft){
   if(!/^\d{4}-\d{2}-\d{2}$/.test(draft.announcedAt??'')||jst(draft.announcedAt)===null)throw Error('告知日を確認');
   const schedule=normalizeSchedule({...draft.schedule,postedAt:draft.schedule?.postedAt||draft.announcedAt});
   if(hasTopSchedule(schedule)&&!draft.front&&!draft.boxTop)throw Error('箱トップの掲載予定にはOPEN/CLOSEペアが必要です。');
-  if((hasTopSchedule(schedule)||schedule.deleteAt)&&/卒業|引退|退学|活動終了|契約終了/.test(title))throw Error('保護対象のお知らせに自動予定は設定できません。');
   let headline=title;
   if(type==='GOODSLIMIT'){
     if(!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(draft.saleEndAt??'')||jst(draft.saleEndAt)===null||jst(draft.saleEndAt)<jst(draft.announcedAt))throw Error('販売終了日時を確認');

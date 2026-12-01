@@ -15,7 +15,6 @@ const hold=reason=>({action:'review',reason,expiresAt:null,desiredBoxTop:null});
 export function evaluate(notice,confirmed={},now=Date.now()){
   if(!Number.isFinite(now))throw Error('invalid now');
   if(notice.issues?.length)return hold('構造の要確認');
-  if(notice.protectedNotice)return hold('卒業・引退等の永続告知を保護');
   if(confirmed.paused||confirmed.permanent)return {action:'keep',reason:'手動停止・永久掲載',expiresAt:null,desiredBoxTop:null};
   if(confirmed.verified!==true||!confirmed.evidence?.trim())return hold('期限・運用条件の確認が必要');
   let expires=null,windows=[];

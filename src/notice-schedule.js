@@ -22,7 +22,7 @@ export function scheduleTokens(value){const s=normalizeSchedule(value);return Ob
 export function hasTopSchedule(s){return !!(s?.hideAt||s?.showAt);}
 export function evaluateSchedule(notice,now=Date.now()){
  if(!Number.isFinite(now))throw Error('invalid now');
- if(notice.issues?.length||notice.protectedNotice)return {action:'hold',reason:'protected-or-structure'};
+ if(notice.issues?.length)return {action:'hold',reason:'structure-review'};
  let s;try{s=normalizeSchedule(notice.schedule??{});}catch{return {action:'hold',reason:'invalid-schedule'};}
  if(hasTopSchedule(s)&&(notice.format!=='pair'||!['ON','OFF'].includes(notice.boxTop)))return {action:'hold',reason:'unsafe-top-format'};
  if(s.deleteAt&&now>=jst(s.deleteAt))return {action:'delete',reason:'explicit-delete-date'};

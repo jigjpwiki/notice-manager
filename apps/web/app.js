@@ -34,7 +34,7 @@ function render(){
   }
   if(!$('rows').children.length){const tr=el('tr'),td=el('td','該当するお知らせがありません');td.colSpan=6;td.className='empty';tr.append(td);$('rows').append(tr);}
 }
-const candidateLabel=n=>({'structure-review':'構造要確認','protected':'保護','permanent':'常設','no-deadline':'期限未確認','date-review':'日時要確認','elapsed-candidate':'期限超過候補','upcoming-candidate':'終了間近候補','future-candidate':'期限候補あり'}[assessCandidate(n).status]);
+const candidateLabel=n=>({'structure-review':'構造要確認','permanent':'常設','no-deadline':'期限未確認','date-review':'日時要確認','elapsed-candidate':'期限超過候補','upcoming-candidate':'終了間近候補','future-candidate':'期限候補あり'}[assessCandidate(n).status]);
 function showPlan(plan,operation=null){
   changeOperation=operation;$('confirmChange').hidden=!operation||!capabilities.submissions||!liveSnapshot||!plan.changed;
   $('changeTitle').textContent=({create:'新規登録',edit:'編集',delete:'掲載終了'})[plan.kind]+' — 差分確認';
@@ -58,7 +58,7 @@ function detail(n){
  const actions=el('div');actions.className='detailActions';
  if(!n.issues.length){
   const edit=el('button','編集');edit.className='primary';edit.onclick=()=>startEdit(n);actions.append(edit);
-  if(!n.protectedNotice){const del=el('button','削除');del.className='danger';del.onclick=async()=>{try{showPlan(previewDelete(snapshot,n.id),{kind:'delete',target:await fingerprint(snapshot,n),label:displayWikiText(n.title)});}catch(e){panel.append(el('p',e.message));}};actions.append(del);}
+  {const del=el('button','削除');del.className='danger';del.onclick=async()=>{try{showPlan(previewDelete(snapshot,n.id),{kind:'delete',target:await fingerprint(snapshot,n),label:displayWikiText(n.title)});}catch(e){panel.append(el('p',e.message));}};actions.append(del);}
  }else panel.append(el('p','構造要確認。Wikiで編集してください。'));
  const link=el('a','Wikiで編集 ↗');link.href='https://wikiwiki.jp/jigjp/?cmd=edit&page='+encodeURIComponent('FrontPage/重要なお知らせ/マスター');link.target='_blank';link.rel='noopener noreferrer';actions.append(link);panel.append(actions);
  const raw=el('details');raw.append(el('summary','Wiki記法'),el('pre',n.sections.map(i=>snapshot.sections[i].raw).join('\n\n')));panel.append(raw);
@@ -85,7 +85,7 @@ function startEdit(n){
   const row=el('label'),input=el('input');input.type='checkbox';input.checked=value==='ON';input.disabled=n.format==='open-only';row.append(input,document.createTextNode(label));checks.append(row);flags[key]=input;
  }
  fields.append(checks);
- if(!n.protectedNotice){
+ {
   const schedule=el('details');schedule.className='scheduleFields';schedule.append(el('summary','掲載期間'));
   for(const [key,type] of [['postedAt','date'],['hideAt','datetime-local'],['showAt','datetime-local'],['deleteAt','datetime-local']]){
    if((key==='hideAt'||key==='showAt')&&n.format!=='pair')continue;
@@ -108,7 +108,7 @@ $('editForm').onsubmit=async e=>{
   let schedule;
   const dateValues=Object.fromEntries(Object.entries(dates).map(([k,v])=>[k,fullScheduleDate(v.value)]));
   if(Object.entries(dateValues).some(([k,v])=>v!==(n.schedule?.[k]??'')))schedule=dateValues;
-  if(values.BOXTOP&&schedule===undefined&&!n.protectedNotice&&(n.schedule?.hideAt||n.schedule?.showAt))schedule={postedAt:n.schedule?.postedAt??'',deleteAt:n.schedule?.deleteAt??''};
+  if(values.BOXTOP&&schedule===undefined&&(n.schedule?.hideAt||n.schedule?.showAt))schedule={postedAt:n.schedule?.postedAt??'',deleteAt:n.schedule?.deleteAt??''};
   const changes=Object.keys(content).length?content:undefined;
   if(!Object.keys(values).length&&schedule===undefined&&!changes){closeEditor();return;}
   const plan=previewFlags(p,n.id,values,schedule,changes);

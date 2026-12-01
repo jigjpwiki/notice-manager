@@ -31,15 +31,15 @@ test('opt-in schedule is paired, hides only box top, reshow and delete exact tim
  assert.equal(auditMaster(parsed,jst('2026-12-08')).scheduled.hide,1);
  assert.equal(auditMaster(parsed,jst('2026-12-27 23:59:59')).scheduled.delete,1);
 });
-test('invalid dates, schedule mismatch, protected and unsafe formats hold',()=>{
+test('invalid dates, schedule mismatch and unsafe formats hold',()=>{
  assert.throws(()=>normalizeSchedule({hideAt:'2026-02-30T00:00:00'}));
  assert.throws(()=>normalizeSchedule({hideAt:schedule.showAt,showAt:schedule.hideAt}));
  assert.throws(()=>normalizeSchedule({deleteAt:schedule.hideAt,showAt:schedule.showAt}));
  const bad=parseMaster(source.replace('TOPSHOW:'+schedule.showAt,'TOPSHOW:2026-12-21T00:00:00')).notices[0];
  assert.ok(bad.issues.includes('schedule-pair-mismatch'));assert.equal(evaluateSchedule(bad,jst('2027-01-01')).action,'hold');
- assert.equal(evaluateSchedule({...n,protectedNotice:true},jst('2027-01-01')).action,'hold');
+
  assert.throws(()=>generateNotice({...draft,front:false,boxTop:false,schedule}));
- assert.throws(()=>generateNotice({...draft,title:'卒業のお知らせ',schedule}));
+
 });
 test('schedule-only edit adds or clears tags without altering body, existing flags or other sections',async()=>{
  const id='01234567-1234-1234-1234-123456789abc';
@@ -58,3 +58,15 @@ test('countdown alone never authorizes scheduled deletion',()=>{
 });
 
 test('posting date is distinct from announcement date and existing tag order stays intact',()=>{const source=generateNotice({...draft,schedule:{postedAt:'2026-12-03'}});assert.match(source,/BOXTOP:ON SWITCH:OPEN POSTDATE:2026-12-03/);const notice=parseMaster(source).notices[0];assert.equal(notice.schedule.postedAt,'2026-12-03');assert.deepEqual(notice.announcedCandidates,['2026-12-01']);});
+
+test('graduation, retirement and related keywords do not alter lifecycle rules',()=>{
+ for(const title of ['卒業のお知らせ','引退のお知らせ','退学のお知らせ','活動終了のお知らせ','契約終了のお知らせ','卒業記念グッズ']){
+  const p=parseMaster(generateNotice({...draft,title,schedule})),n=p.notices[0];
+  assert.deepEqual(n.issues,[]);
+  assert.equal(evaluateSchedule(n,jst('2026-12-08')).desiredBoxTop,'OFF');
+  assert.equal(evaluateSchedule(n,jst('2026-12-27 23:59:59')).action,'delete');
+  assert.equal(auditMaster(p,jst('2026-12-27 23:59:59')).scheduled.delete,1);
+  const ordinary=parseMaster(generateNotice({...draft,title})).notices[0];
+  assert.equal(evaluateSchedule(ordinary,jst('2027-01-01')).action,'keep');
+ }
+});

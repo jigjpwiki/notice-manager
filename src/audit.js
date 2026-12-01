@@ -5,7 +5,6 @@ import {previewFlags,previewDelete} from './edit-preview.js';
 export function assessCandidate(notice,now=Date.now()){
   if(!Number.isFinite(now))throw Error('invalid clock');
   if(notice.issues.length)return {status:'structure-review',at:null};
-  if(notice.protectedNotice)return {status:'protected',at:null};
   if(notice.type==='GOODSNORMAL')return {status:'permanent',at:null};
   const raw=notice.schedule?.deleteAt?[notice.schedule.deleteAt]:notice.deadlineCandidates;
   if(!raw.length)return {status:'no-deadline',at:null};

@@ -3,9 +3,9 @@ import {parseMaster} from './parser.js';
 import {generateNotice} from './templates.js';
 import {patchContent,normalizeContent} from './content-edit.js';
 import {SCHEDULE_TAGS,normalizeSchedule,scheduleTokens,hasTopSchedule} from './notice-schedule.js';
-function select(parsed,id,allowProtected=false){
+function select(parsed,id){
   const n=parsed.notices.find(x=>x.id===id);
-  if(!n||n.issues.length||n.protectedNotice&&!allowProtected)throw Error('このお知らせは構造または保護対象の確認が必要です。');
+  if(!n||n.issues.length)throw Error('このお知らせは構造の確認が必要です。');
   const parts=n.sections.map(i=>parsed.sections[i]);
   if(parts.some(s=>parsed.source.slice(s.start,s.end)!==s.raw))throw Error('元ソースが一致しません。');
   return {n,parts};
@@ -24,12 +24,11 @@ export function previewDelete(parsed,id){
   return finish(parsed,parts.map(s=>({start:s.start,end:s.end,before:s.raw,after:''})),'delete');
 }
 export function previewFlags(parsed,id,flags={},schedule=undefined,content=undefined){
-  const {n,parts}=select(parsed,id,true);
+  const {n,parts}=select(parsed,id);
   const pairs=Object.entries(flags);
   if((!pairs.length&&schedule===undefined&&content===undefined)||pairs.some(([k,v])=>!['FRONT','BOXTOP'].includes(k)||!['ON','OFF'].includes(v)))throw Error('掲載先の指定が不正です。');
   if(n.format==='open-only'&&pairs.some(([,v])=>v==='ON'))throw Error('個人専用形式を他の掲載先に変更するには形式確認が必要です。');
   const dates=schedule===undefined?undefined:normalizeSchedule(schedule);
-  if(n.protectedNotice&&(dates?.hideAt||dates?.showAt||dates?.deleteAt))throw Error('保護対象には自動掲載予定を設定できません。');
   const changes=content===undefined?undefined:normalizeContent(content);
   if(hasTopSchedule(dates)&&(n.format!=='pair'||!['ON','OFF'].includes(n.boxTop)))throw Error('この形式では箱トップの自動予定を設定できません。');
   const patches=parts.map(s=>{
@@ -54,7 +53,7 @@ export function previewFlags(parsed,id,flags={},schedule=undefined,content=undef
   const plan=finish(parsed,patches,'edit');
   const result=parseMaster(plan.after);
   const updated=result.notices.find(x=>x.id===n.id);
-  if(result.notices.length!==parsed.notices.length||!updated||updated.issues.length||n.protectedNotice&&!updated.protectedNotice)throw Error('変更後の構造が一致しません。');
+  if(result.notices.length!==parsed.notices.length||!updated||updated.issues.length)throw Error('変更後の構造が一致しません。');
   return plan;
 }
 export function previewCreate(parsed,draft){

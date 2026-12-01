@@ -6,10 +6,10 @@ import {auditMaster,assessCandidate} from '../src/audit.js';
 import {previewCreate,previewDelete,previewFlags} from '../src/edit-preview.js';
 import {jst} from '../src/policy.js';
 const source=readFileSync(new URL('./fixtures/demo.wiki',import.meta.url),'utf8'),p=parseMaster(source),n=p.notices[0];
-test('elapsed countdown is only candidate; protected/unknown retained',()=>{
+test('elapsed countdown is only candidate; unknown retained',()=>{
  const a=auditMaster(p,jst('2026-12-25'));assert.equal(a.mode,'read-only');assert.equal(a.topPolicy,'continuous-by-default');assert.equal(a.counts['elapsed-candidate'],1);assert.equal(a.notices,5);
  assert.equal(assessCandidate({...n,deadlineCandidates:['2026-12-24']}).status,'date-review');
- assert.equal(assessCandidate({...n,protectedNotice:true}).status,'protected');
+
 });
 test('delete preview removes both target sections and keeps all other bytes',()=>{
  const result=previewDelete(p,n.id);
