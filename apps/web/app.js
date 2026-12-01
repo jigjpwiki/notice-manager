@@ -114,6 +114,7 @@ const draftForm=$('draftForm');
 const dateField=draftForm.elements.namedItem('announcedAt');
 const parts=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Tokyo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 dateField.value=parts;
+draftForm.elements.namedItem('postedAt').value=parts;
 function syncPersonOptions(){
  const field=$('personInput'),box=$('draftBox').value,parts=field.value.split(/[,、]/),prefix=parts.length>1?parts.slice(0,-1).map(x=>x.trim()).filter(Boolean).join('、')+'、':'';
  $('knownPersons').replaceChildren(...personOptions(box,snapshot?.notices??[]).filter(name=>!normalizePersonInput(box,prefix).includes(name)).map(name=>{const option=el('option');option.value=prefix+name;option.label=personSearchTerms(box,[name]).filter(x=>x!==name).join(' / ');return option;}));
@@ -127,7 +128,7 @@ $('draftForm').addEventListener('submit',e=>{
   e.preventDefault();$('draftError').textContent='';$('output').value='';
   const f=new FormData(e.target),get=k=>String(f.get(k)??'');
   let end=get('saleEndAt').replace('T',' ');if(end.length===16)end+=':00';
-  try{const draft={url:get('url'),title:get('title'),box:get('box'),type:get('type'),persons:normalizePersonInput(get('box'),get('persons')),front:f.has('front'),boxTop:f.has('boxTop'),announcedAt:get('announcedAt'),saleEndAt:end,schedule:{hideAt:fullScheduleDate(get('hideAt')),showAt:fullScheduleDate(get('showAt')),deleteAt:fullScheduleDate(get('deleteAt'))}};
+  try{const draft={url:get('url'),title:get('title'),box:get('box'),type:get('type'),persons:normalizePersonInput(get('box'),get('persons')),front:f.has('front'),boxTop:f.has('boxTop'),announcedAt:get('announcedAt'),saleEndAt:end,schedule:{postedAt:get('postedAt'),hideAt:fullScheduleDate(get('hideAt')),showAt:fullScheduleDate(get('showAt')),deleteAt:fullScheduleDate(get('deleteAt'))}};
   if(snapshot){const plan=previewCreate(snapshot,draft);$('output').value=generateNotice(draft);if(capabilities.submissions&&liveSnapshot){submitOperation({kind:'create',draft});}else showPlan(plan);}
   else{$('output').value=generateNotice(draft);$('draftError').textContent='マスター未取得のため、重複・登録位置は未確認です。';}
   }catch(err){$('draftError').textContent=err.message;}
@@ -194,7 +195,7 @@ async function checkReceipt(){
 $('checkReceipt').onclick=checkReceipt;
 function resetReceipt(){receiptComplete=false;receiptId=null;formSubmit.disabled=false;$('confirmChange').disabled=false;$('receipt').hidden=true;$('changePanel').hidden=true;changeOperation=null;}
 $('retryEditor').onclick=()=>{if(!pending&&!busy)openEditor(receiptOrigin);};
-function clearDraft(){draftForm.reset();dateField.value=parts;syncDraftFields();$('output').value='';$('draftError').textContent='';}
+function clearDraft(){draftForm.reset();dateField.value=parts;draftForm.elements.namedItem('postedAt').value=parts;syncDraftFields();$('output').value='';$('draftError').textContent='';}
 $('nextDraft').onclick=()=>{resetReceipt();clearDraft();openEditor('draft');};
 $('backList').onclick=()=>{clearDraft();closeEditor();tab('list');loadWiki();};
 $('confirmChange').onclick=()=>{if(changeOperation)submitOperation(changeOperation);};

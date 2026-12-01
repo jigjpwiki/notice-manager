@@ -22,7 +22,7 @@ export function generateNotice(draft){
   const tweetId=extractTweetId(draft.url);
   if(!tweetId)throw Error('初期版は公式X/Twitter投稿URLのみ対応');
   if(!/^\d{4}-\d{2}-\d{2}$/.test(draft.announcedAt??'')||jst(draft.announcedAt)===null)throw Error('告知日を確認');
-  const schedule=normalizeSchedule({...draft.schedule,postedAt:draft.announcedAt});
+  const schedule=normalizeSchedule({...draft.schedule,postedAt:draft.schedule?.postedAt||draft.announcedAt});
   if(hasTopSchedule(schedule)&&!draft.front&&!draft.boxTop)throw Error('箱トップの掲載予定にはOPEN/CLOSEペアが必要です。');
   if((hasTopSchedule(schedule)||schedule.deleteAt)&&/卒業|引退|退学|活動終了|契約終了/.test(title))throw Error('保護対象のお知らせに自動予定は設定できません。');
   let headline=title;
@@ -31,8 +31,8 @@ export function generateNotice(draft){
     headline+=' '+draft.saleEndAt.slice(5,16).replace('-','/')+'まで&size(11){（あと&countdown('+draft.saleEndAt+'){&color(red){販売終了};};};）';
   }
   headline+='&new(nodate){'+draft.announcedAt+'};';
-  const tags=['TYPE:'+type,'BOX:'+box,...persons.map(x=>'PERSON:'+x),'FRONT:'+(draft.front?'ON':'OFF'),'BOXTOP:'+(draft.boxTop?'ON':'OFF'),...scheduleTokens(schedule)].join(' ');
+  const tags=['TYPE:'+type,'BOX:'+box,...persons.map(x=>'PERSON:'+x),'FRONT:'+(draft.front?'ON':'OFF'),'BOXTOP:'+(draft.boxTop?'ON':'OFF')].join(' ');
   const category=names[box]+labels[type];
   const switches=draft.front||draft.boxTop?['OPEN','CLOSE']:['OPEN'];
-  return switches.map(sw=>'*'+category+' &null{'+tags+' SWITCH:'+sw+'};\n#fold('+headline+','+sw.toLowerCase()+'){{\n'+headline+'\n#twitter_tweet('+tweetId+')\n}}').join('\n\n')+'\n';
+  return switches.map(sw=>'*'+category+' &null{'+tags+' SWITCH:'+sw+' '+scheduleTokens(schedule).join(' ')+'};\n#fold('+headline+','+sw.toLowerCase()+'){{\n'+headline+'\n#twitter_tweet('+tweetId+')\n}}').join('\n\n')+'\n';
 }

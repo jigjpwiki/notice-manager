@@ -56,3 +56,5 @@ test('countdown alone never authorizes scheduled deletion',()=>{
  const old=parseMaster(generateNotice({...draft,type:'GOODSLIMIT',saleEndAt:'2026-12-02 23:59:59'})).notices[0];
  assert.equal(evaluateSchedule(old,jst('2027-01-01')).action,'keep');
 });
+
+test('posting date is distinct from announcement date and existing tag order stays intact',()=>{const source=generateNotice({...draft,schedule:{postedAt:'2026-12-03'}});assert.match(source,/BOXTOP:ON SWITCH:OPEN POSTDATE:2026-12-03/);const notice=parseMaster(source).notices[0];assert.equal(notice.schedule.postedAt,'2026-12-03');assert.deepEqual(notice.announcedCandidates,['2026-12-01']);});
