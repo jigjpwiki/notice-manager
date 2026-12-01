@@ -3,15 +3,17 @@ import {evaluate} from '/src/policy.js';
 import {generateNotice} from '/src/templates.js';
 import {assessCandidate} from '/src/audit.js';
 import {previewCreate,previewFlags,previewDelete} from '/src/edit-preview.js';
+import {submissionStatus} from '/src/submission-status.js';
+import {fingerprint} from '/src/operation.js';
 const $=id=>document.getElementById(id);
-let snapshot=null,selected=null,loadVersion=0;
+let snapshot=null,selected=null,loadVersion=0,liveSnapshot=false,capabilities={submissions:false},pending=null,busy=false,changeOperation=null;
 const el=(tag,text)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;return e;};
 for(const [k,v] of Object.entries(BOXES)){
   for(const id of ['boxFilter','draftBox']){const opt=el('option',v);opt.value=k;$(id).append(opt);}
 }
 $('draftBox').value='PD';
 function load(source,origin='ファイル',fetchedAt=null,cached=false){
-  snapshot=parseMaster(source);selected=null;$('changePanel').hidden=true;
+  snapshot=parseMaster(source);liveSnapshot=origin==='WIKIWIKI API';selected=null;$('changePanel').hidden=true;
   $('knownPersons').replaceChildren(...[...new Set(snapshot.notices.flatMap(n=>n.persons))].sort((a,b)=>a.localeCompare(b,'ja')).map(x=>el('option',x)));
   $('message').textContent=snapshot.unknown.length?'未知の見出し '+snapshot.unknown.length+' 件。変更対象にはしません。':'読み取り専用で解析しました。実データの期限は未確認です。';
   $('sourceStatus').textContent=origin+(fetchedAt?' · '+new Date(fetchedAt).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})+' JST'+(cached?'（キャッシュ）':''):'');
@@ -29,7 +31,8 @@ function render(){
   }
 }
 const candidateLabel=n=>({'structure-review':'構造要確認','protected':'保護','permanent':'常設','no-deadline':'期限未確認','date-review':'日時要確認','elapsed-candidate':'期限超過候補','upcoming-candidate':'終了間近候補','future-candidate':'期限候補あり'}[assessCandidate(n).status]);
-function showPlan(plan){
+function showPlan(plan,operation=null){
+  changeOperation=operation;$('confirmChange').hidden=!operation||!capabilities.submissions||!liveSnapshot||!plan.changed;
   $('changeTitle').textContent=({create:'新規登録',edit:'掲載先の編集',delete:'掲載終了'})[plan.kind]+' — 差分確認';
   $('changeBefore').textContent=plan.patches.map(p=>p.before||'（追加）').join('\n\n');
   $('changeAfter').textContent=plan.patches.map(p=>p.after||'（削除）').join('\n\n');
@@ -48,9 +51,9 @@ function detail(n){
     }
     const error=el('p');error.setAttribute('role','alert');
     if(Object.keys(flags).length&&n.format!=='open-only'){
-      const edit=el('button','掲載先の変更を確認');edit.type='button';edit.onclick=()=>{try{showPlan(previewFlags(snapshot,n.id,Object.fromEntries(Object.entries(flags).map(([k,v])=>[k,v.checked?'ON':'OFF']))));error.textContent='';}catch(e){error.textContent=e.message;}};controls.append(edit);
+      const edit=el('button','掲載先の変更を確認');edit.type='button';edit.onclick=async()=>{try{const values=Object.fromEntries(Object.entries(flags).map(([k,v])=>[k,v.checked?'ON':'OFF']));showPlan(previewFlags(snapshot,n.id,values),{kind:'edit',target:await fingerprint(snapshot,n),flags:values});error.textContent='';}catch(e){error.textContent=e.message;}};controls.append(edit);
     }
-    const del=el('button','削除内容を確認');del.type='button';del.className='danger';del.onclick=()=>{try{showPlan(previewDelete(snapshot,n.id));error.textContent='';}catch(e){error.textContent=e.message;}};controls.append(del,error);panel.append(controls);
+    const del=el('button','削除内容を確認');del.type='button';del.className='danger';del.onclick=async()=>{try{showPlan(previewDelete(snapshot,n.id),{kind:'delete',target:await fingerprint(snapshot,n)});error.textContent='';}catch(e){error.textContent=e.message;}};controls.append(del,error);panel.append(controls);
   }
   const raw=el('details');raw.append(el('summary','Wiki記法（詳細）'),el('pre',n.sections.map(i=>snapshot.sections[i].raw).join('\n\n')));panel.append(raw);
 }
@@ -86,8 +89,70 @@ $('draftForm').addEventListener('submit',e=>{
   const f=new FormData(e.target),get=k=>String(f.get(k)??'');
   let end=get('saleEndAt').replace('T',' ');if(end.length===16)end+=':00';
   try{const draft={url:get('url'),title:get('title'),box:get('box'),type:get('type'),persons:get('persons').split(/[,、]/).map(x=>x.trim()).filter(Boolean),front:f.has('front'),boxTop:f.has('boxTop'),announcedAt:get('announcedAt'),saleEndAt:end};
-  if(snapshot){const plan=previewCreate(snapshot,draft);$('output').value=generateNotice(draft);showPlan(plan);}
+  if(snapshot){const plan=previewCreate(snapshot,draft);$('output').value=generateNotice(draft);if(capabilities.submissions&&liveSnapshot){submitOperation({kind:'create',draft});}else showPlan(plan);}
   else{$('output').value=generateNotice(draft);$('draftError').textContent='マスター未取得のため、重複・登録位置は未確認です。';}
   }catch(err){$('draftError').textContent=err.message;}
 });
 $('copy').onclick=async()=>{if(!$('output').value)return;try{await navigator.clipboard.writeText($('output').value);$('draftError').textContent='コピーしました。';}catch{$('output').select();$('draftError').textContent='選択したソースをコピーしてください。';}};
+
+const formSubmit=draftForm.querySelector('button[type=submit]');
+function showReceipt(result){
+  const s=submissionStatus(result);
+  $('receipt').hidden=false;$('receiptTitle').textContent=s.title;
+  $('receiptMessage').textContent=s.message+(result.state==='validated'?'（検証モードのためWikiは更新していません）':'');
+  $('receiptSpinner').hidden=!s.spinning;
+  $('checkReceipt').hidden=s.spinning||s.canLeave||!pending;
+  $('nextDraft').hidden=!s.canLeave;$('backList').hidden=!s.canLeave;
+  formSubmit.disabled=busy||!!pending;
+  $('confirmChange').disabled=busy||!!pending;
+  return s;
+}
+async function submitOperation(operation){
+  if(busy||pending)return;
+  pending={...operation,operationId:crypto.randomUUID()};
+  try{localStorage.setItem('notice-pending-id',pending.operationId);}catch{}
+  busy=true;showReceipt({state:'saving'});$('receipt').scrollIntoView({block:'start',behavior:'smooth'});
+  try{
+    const res=await fetch('/api/operations',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(pending),signal:AbortSignal.timeout(15000)});
+    const result=await res.json();
+    if(res.status===202&&result.durablyAccepted===true){pending=null;try{localStorage.removeItem('notice-pending-id');}catch{}showReceipt(result);await refreshHistory();}
+    else if([400,409,413,415,429,503].includes(res.status)&&['invalid-operation','idempotency-conflict','too-large','invalid-content-type','queue-full','submissions-disabled'].includes(result.error)){pending=null;try{localStorage.removeItem('notice-pending-id');}catch{}showReceipt({state:'rejected'});$('receiptMessage').textContent+=' '+result.error;}
+    else showReceipt({state:'acceptance_unknown'});
+  }catch{showReceipt({state:'acceptance_unknown'});}
+  finally{busy=false;formSubmit.disabled=!!pending;$('confirmChange').disabled=!!pending;}
+}
+async function checkReceipt(){
+  if(!pending||busy)return;
+  busy=true;showReceipt({state:'saving'});
+  try{
+    const res=await fetch('/api/operations/'+encodeURIComponent(pending.operationId),{cache:'no-store'});
+    if(res.ok){const result=await res.json();if(result.durablyAccepted===true){pending=null;try{localStorage.removeItem('notice-pending-id');}catch{}showReceipt(result);await refreshHistory();return;}}
+    // A same-ID resubmission is explicit; do not invent a new ID.
+    if(res.status===404&&pending.kind){const reply=await fetch('/api/operations',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(pending)});if(reply.status===202){const result=await reply.json();if(result.durablyAccepted===true){pending=null;try{localStorage.removeItem('notice-pending-id');}catch{}showReceipt(result);await refreshHistory();return;}}}
+    if(res.status===404&&!pending.kind){$('receiptMessage').textContent='受付記録がありません。入力内容は再訪前のため保持されていません。時間をおいて確認してください。';}
+    showReceipt({state:'acceptance_unknown'});
+  }catch{showReceipt({state:'acceptance_unknown'});}
+  finally{busy=false;formSubmit.disabled=!!pending;$('confirmChange').disabled=!!pending;}
+}
+$('checkReceipt').onclick=checkReceipt;
+$('nextDraft').onclick=()=>{draftForm.reset();dateField.value=parts;syncDraftFields();$('output').value='';$('receipt').hidden=true;tab(true);};
+$('backList').onclick=()=>{$('receipt').hidden=true;tab(false);loadWiki();};
+$('confirmChange').onclick=()=>{if(changeOperation)submitOperation(changeOperation);};
+window.addEventListener('beforeunload',e=>{if(pending){e.preventDefault();e.returnValue='';}});
+async function refreshHistory(){
+  try{const res=await fetch('/api/operations',{cache:'no-store'});if(!res.ok)return;
+    const entries=await res.json();$('history').hidden=false;
+    $('historyRows').replaceChildren(...entries.map(item=>{const d=el('div');d.className='historyRow';d.append(el('strong',item.title),el('span',submissionStatus(item).title),el('small',new Date(item.updatedAt).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})));return d;}));
+  }catch{}
+}
+$('reloadHistory').onclick=refreshHistory;
+async function initSubmission(){
+  try{const res=await fetch('/api/capabilities');if(res.ok)capabilities=await res.json();}catch{}
+  $('modeLabel').textContent=capabilities.submissions?(capabilities.dryRun?'検証モード / Wiki未反映':'登録受付可能'):'読み取り・プレビュー';
+  formSubmit.textContent=capabilities.submissions?'登録する':'登録内容を確認';
+  if(capabilities.submissions){
+    await refreshHistory();
+    try{const id=localStorage.getItem('notice-pending-id');if(id){pending={operationId:id};showReceipt({state:'acceptance_unknown'});await checkReceipt();}}catch{}
+  }
+}
+initSubmission();

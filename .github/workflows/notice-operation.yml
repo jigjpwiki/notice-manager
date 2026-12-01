@@ -1,0 +1,30 @@
+name: Notice operation
+on:
+  workflow_dispatch:
+    inputs:
+      operation_id:
+        description: 'Opaque operation UUID'
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: notice-wiki-read
+  cancel-in-progress: false
+jobs:
+  operation:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node src/run-operation.js
+        env:
+          OPERATION_ID: ${{ inputs.operation_id }}
+          NOTICE_MANAGER_URL: ${{ vars.NOTICE_MANAGER_URL }}
+          NOTICE_SYNC_TOKEN: ${{ secrets.NOTICE_SYNC_TOKEN }}
+          WIKI_PASSWORD: ${{ secrets.WIKI_PASSWORD }}
+          WIKI_WRITE_ENABLED: ${{ vars.WIKI_WRITE_ENABLED || 'false' }}

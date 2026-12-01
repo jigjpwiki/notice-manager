@@ -32,6 +32,7 @@
 - 新規登録は1件単位。登録依頼の永続受付・後続処理への引き渡しが保証されたら、Wiki反映を待たずに離脱可能とする。受付と反映成功を区別する。
 - [日次チェックと簡単編集の詳細仕様](docs/daily-and-editor.md)
 - [非同期登録・進捗表示の仕様](docs/async-submission.md)
+- [Cloudflare管理画面・永続キューの導入手順](docs/web-deploy.md)
 
 ## 1. 背景と目的
 

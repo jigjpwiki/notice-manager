@@ -1,0 +1,117 @@
+import {normalizeOperation,validId,hash} from '../../src/operation.js';
+const ACTIVE=new Set(['accepted','dispatching','queued','running']);
+const TERMINAL=new Set(['validated','verified','conflict','failed','write_unverified']);
+const MIN=60000,MAX_PENDING=50;
+const response=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store'}});
+const publicRecord=o=>({operationId:o.operationId,kind:o.input.kind,title:o.input.draft?.title??(o.input.kind==='delete'?'掲載終了':'掲載先変更'),state:o.state,durablyAccepted:true,createdAt:o.createdAt,updatedAt:o.updatedAt,runId:o.runId??null,dryRun:o.dryRun,reason:o.reason??null});
+export class NoticeQueue {
+  constructor(ctx,env){this.ctx=ctx;this.env=env;this.s=ctx.storage;}
+  lock(fn){return this.ctx.blockConcurrencyWhile(fn);}
+  async get(id){return this.s.get('op:'+id);}
+  async save(o){o.updatedAt=Date.now();await this.s.put('op:'+o.operationId,o);}
+  async wake(ms=1000){const target=Date.now()+ms,current=await this.s.getAlarm();if(current===null||current>target)await this.s.setAlarm(target);}
+  async accept(body,owner){
+    const input=normalizeOperation(body),digest=await hash(JSON.stringify(input));
+    return this.lock(async()=>{
+      const existing=await this.get(input.operationId);
+      if(existing){
+        if(existing.owner!==owner||existing.digest!==digest)return response({error:'idempotency-conflict'},409);
+        if(ACTIVE.has(existing.state))await this.wake();
+        return response(publicRecord(existing),202);
+      }
+      const pending=await this.s.get('pending')??[];
+      if(pending.length>=MAX_PENDING)return response({error:'queue-full'},429);
+      if(this.env.SUBMISSIONS_ENABLED!=='true'||!this.env.GITHUB_TOKEN||!this.env.SYNC_TOKEN||this.env.SYNC_TOKEN.length<32)return response({error:'submissions-disabled'},503);
+      const record={operationId:input.operationId,input,owner,digest,state:'accepted',createdAt:Date.now(),updatedAt:Date.now(),attempts:0,dryRun:this.env.WIKI_WRITE_ENABLED!=='true'};
+      // Set the persistent alarm before recording acceptance. If the subsequent save fails, no 202.
+      await this.wake();
+      await this.s.put({'op:'+input.operationId:record,pending:[...pending,input.operationId]});
+      return response(publicRecord(record),202);
+    });
+  }
+  async list(owner){const rows=await this.s.list({prefix:'op:',limit:1000});return response([...rows.values()].filter(o=>o.owner===owner).sort((a,b)=>b.createdAt-a.createdAt).slice(0,100).map(publicRecord));}
+  async next(){
+    return this.lock(async()=>{
+      const pending=await this.s.get('pending')??[];
+      while(pending.length){
+        const o=await this.get(pending[0]);
+        if(!o||TERMINAL.has(o.state)){pending.shift();await this.s.put('pending',pending);continue;}
+        // A claimed run is never automatically replayed. Block the queue if it may have written.
+        if(o.state==='running'){
+          if(Date.now()<o.deadline){await this.wake(Math.max(1000,o.deadline-Date.now()));return null;}
+          o.state=o.journal?'write_unverified':'failed';o.reason='runner-timeout';await this.save(o);
+          if(o.journal)await this.s.put('blocked',o.operationId);
+          continue;
+        }
+        if(await this.s.get('blocked'))return null;
+        if(['dispatching','queued'].includes(o.state)&&Date.now()<o.deadline){await this.wake(Math.max(1000,o.deadline-Date.now()));return null;}
+        if(o.attempts>=3){o.state='failed';o.reason='dispatch-not-confirmed';await this.save(o);continue;}
+        // Persist a watchdog before network I/O; duplicate dispatches can only claim once.
+        await this.wake(2*MIN);
+        o.state='dispatching';o.attempts++;o.deadline=Date.now()+2*MIN;await this.save(o);
+        return {id:o.operationId,attempt:o.attempts};
+      }
+      return null;
+    });
+  }
+  async alarm(){
+    const item=await this.next();if(!item)return;
+    let ok=false,runId=null;
+    try{
+      const res=await fetch('https://api.github.com/repos/jigjpwiki/notice-manager/actions/workflows/notice-operation.yml/dispatches',{method:'POST',headers:{Authorization:'Bearer '+this.env.GITHUB_TOKEN,Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28','User-Agent':'jigwiki-notice-manager','Content-Type':'application/json'},body:JSON.stringify({ref:'main',inputs:{operation_id:item.id},return_run_details:true}),redirect:'error',signal:AbortSignal.timeout(10000)});
+      ok=res.ok;
+      if(res.status===200){const data=await res.json();if(Number.isSafeInteger(data.workflow_run_id))runId=String(data.workflow_run_id);}
+    }catch{/* watchdog remains; no immediate retry */}
+    await this.lock(async()=>{
+      const o=await this.get(item.id);
+      if(!o||o.state!=='dispatching'||o.attempts!==item.attempt)return;
+      if(ok){o.state='queued';o.runId=runId;o.deadline=Date.now()+10*MIN;}
+      else{o.reason='dispatch-response-unconfirmed';}
+      await this.save(o);await this.wake(Math.max(1000,o.deadline-Date.now()));
+    });
+  }
+  async internal(path,body){
+    if(!validId(body.operationId)||typeof body.runId!=='string'||!/^\d{1,24}$/.test(body.runId))return response({error:'invalid-operation'},400);
+    return this.lock(async()=>{
+      const o=await this.get(body.operationId);
+      if(!o)return response({error:'not-found'},404);
+      if(path==='/claim'){
+        const pending=await this.s.get('pending')??[];
+        if(pending[0]!==o.operationId||!['dispatching','queued'].includes(o.state)||await this.s.get('blocked'))return response({claimed:false});
+        await this.wake(12*MIN);
+        o.state='running';o.runId=body.runId;o.deadline=Date.now()+12*MIN;await this.save(o);
+        return response({claimed:true,input:o.input,dryRun:o.dryRun||this.env.WIKI_WRITE_ENABLED!=='true'});
+      }
+      if(o.state!=='running'||o.runId!==body.runId)return response({error:'not-claimed'},409);
+      if(path==='/prepare'){
+        if(o.dryRun||this.env.WIKI_WRITE_ENABLED!=='true'||o.journal)return response({error:'write-disabled-or-prepared'},409);
+        const j=body.journal;
+        if(!j||!['beforeHash','afterHash'].every(k=>typeof j[k]==='string'&&/^[0-9a-f]{64}$/.test(j[k]))||!Array.isArray(j.patches)||!j.patches.length||JSON.stringify(j).length>60000)return response({error:'invalid-journal'},400);
+        o.journal=j;await this.save(o);return response({prepared:true});
+      }
+      if(path==='/finish'){
+        if(!TERMINAL.has(body.state)||body.state==='verified'&&!o.journal||body.state==='validated'&&o.journal)return response({error:'invalid-result'},400);
+        // A prepared operation cannot silently become a generic failure.
+        o.state=o.journal&&!['verified','conflict'].includes(body.state)?'write_unverified':body.state;
+        o.reason=typeof body.reason==='string'&&/^[a-z0-9-]{1,64}$/.test(body.reason)?body.reason:null;
+        if(o.state==='write_unverified')await this.s.put('blocked',o.operationId);
+        await this.save(o);await this.wake();
+        return response({finished:true,state:o.state});
+      }
+      return response({error:'not-found'},404);
+    });
+  }
+  async fetch(req){
+    try{
+      const path=new URL(req.url).pathname,owner=req.headers.get('X-Editor');
+      if(path==='/operations'&&req.method==='GET')return this.list(owner);
+      if(path==='/operations'&&req.method==='POST')return this.accept(await req.json(),owner);
+      if(path.startsWith('/operations/')&&req.method==='GET'){
+        const id=path.split('/').at(-1),o=validId(id)?await this.get(id):null;
+        return o&&o.owner===owner?response(publicRecord(o)):response({error:'not-found'},404);
+      }
+      if(['/claim','/prepare','/finish'].includes(path)&&req.method==='POST')return this.internal(path,await req.json());
+      return response({error:'not-found'},404);
+    }catch{return response({error:'request-failed'},503);}
+  }
+}

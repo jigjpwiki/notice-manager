@@ -9,6 +9,7 @@ const accepted={
   queued:'Actionsの実行待ちです',
   running:'Wikiに反映しています',
   verified:'Wikiへの反映が完了しました',
+  validated:'検証完了（Wiki未反映）',
   conflict:'受付済み・編集競合の確認が必要です',
   write_unverified:'受付済み・反映結果の確認が必要です',
   failed:'受付済み・処理結果の確認が必要です',

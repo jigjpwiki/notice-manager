@@ -6,3 +6,7 @@ work/
 *.local.wiki
 *.sqlite*
 .DS_Store
+
+dist/
+.wrangler/
+.dev.vars*

@@ -1,0 +1,28 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {normalizeOperation,planOperation,fingerprint} from '../src/operation.js';
+import {parseMaster} from '../src/parser.js';
+import {executeOperation} from '../src/execute-operation.js';
+import {NoticeQueue} from '../ops/web/queue.mjs';
+const source=readFileSync(new URL('./fixtures/demo.wiki',import.meta.url),'utf8');
+const id='01234567-1234-1234-1234-123456789abc';
+const input=normalizeOperation({operationId:id,kind:'create',draft:{title:'別告知',box:'PD',type:'NEWS',persons:[],front:true,boxTop:true,url:'https://x.com/example/status/999999999999',announcedAt:'2026-12-01'}});
+test('plan creates exactly one logical notice',async()=>{const p=await planOperation(source,input);assert.equal(parseMaster(p.after).notices.length,parseMaster(source).notices.length+1);assert.notEqual(p.beforeHash,p.afterHash);});
+test('edit fingerprint conflicts after human change',async()=>{const p=parseMaster(source),target=await fingerprint(p,p.notices[0]);await assert.rejects(planOperation(source.replaceAll('記念グッズ','変更したグッズ'),{kind:'delete',target}),/target-conflict/);});
+test('dry run does not prepare or PUT',async()=>{const result=await executeOperation({input,dryRun:true,wiki:{getMaster:async()=>({source}),put:async()=>assert.fail()},prepare:async()=>assert.fail()});assert.equal(result.state,'validated');});
+test('journal precedes single PUT and verification',async()=>{let current=source,writes=0,prepared=false;const result=await executeOperation({input,dryRun:false,wiki:{getMaster:async()=>({source:current}),put:async s=>{assert.ok(prepared);writes++;current=s;throw Error('response lost');}},prepare:async()=>{prepared=true;}});assert.equal(writes,1);assert.equal(result.state,'verified');});
+test('unknown PUT never replayed',async()=>{let writes=0;const result=await executeOperation({input,dryRun:false,wiki:{getMaster:async()=>({source}),put:async()=>{writes++;throw Error();}},prepare:async()=>{}});assert.equal(writes,1);assert.equal(result.state,'write_unverified');});
+function storage(){const m=new Map();let alarm=null;return {m,get:async k=>structuredClone(m.get(k)),put:async(k,v)=>{if(typeof k==='string')m.set(k,structuredClone(v));else for(const [key,val] of Object.entries(k))m.set(key,structuredClone(val));},getAlarm:async()=>alarm,setAlarm:async n=>{alarm=n;},list:async()=>m};}
+test('accept persists record and alarm; same ID replay and owner isolation; one claim',async()=>{
+ const s=storage(),q=new NoticeQueue({storage:s,blockConcurrencyWhile:fn=>fn()},{SUBMISSIONS_ENABLED:'true',GITHUB_TOKEN:'fake',SYNC_TOKEN:'x'.repeat(32)});
+ const a=await q.accept(input,'a');assert.equal(a.status,202);assert.ok((await a.json()).durablyAccepted);assert.ok(await s.getAlarm());assert.equal((await s.get('pending')).length,1);
+ assert.equal((await q.accept(input,'a')).status,202);assert.equal((await q.accept(input,'b')).status,409);
+ assert.equal((await q.next()).id,id);
+ const c=await q.internal('/claim',{operationId:id,runId:'123'});assert.equal((await c.json()).claimed,true);
+ assert.equal((await (await q.internal('/claim',{operationId:id,runId:'124'})).json()).claimed,false);
+ assert.equal((await q.internal('/prepare',{operationId:id,runId:'123'})).status,409);
+ assert.equal((await q.internal('/finish',{operationId:id,runId:'123',state:'validated',reason:'dry-run'})).status,200);
+ assert.equal((await q.get(id)).state,'validated');assert.equal(await q.next(),null);
+});
+test('disabled queue never accepts new operation',async()=>{const s=storage(),q=new NoticeQueue({storage:s,blockConcurrencyWhile:fn=>fn()},{});assert.equal((await q.accept(input,'a')).status,503);assert.equal(await s.get('pending'),undefined);});
