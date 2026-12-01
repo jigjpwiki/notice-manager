@@ -1,4 +1,4 @@
-name: One-time notice reference audit
+name: One-time box notice reference migration
 on:
   push:
     branches: [main]
@@ -9,32 +9,16 @@ concurrency:
   group: notice-wiki-read
   cancel-in-progress: false
 jobs:
-  audit:
+  migration:
+    if: github.event.head_commit.message == 'chore: one-time migrate box notice reference filters'
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 5
     env:
       WIKI_PASSWORD: ${{ secrets.WIKI_PASSWORD }}
+      APPLY_REFERENCE_MIGRATION: 'true'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: |
-          node --input-type=module <<'NODE'
-          import {createWikiReader} from './src/wiki.js';
-          import {parseMaster} from './src/parser.js';
-          import {personNames,ROSTER} from './src/person-names.js';
-          const reader=createWikiReader({cacheMs:0});
-          const master=parseMaster((await reader.getMaster()).source);
-          console.log('MASTER '+JSON.stringify({notices:master.notices.length,unknown:master.unknown.length,legacy:master.notices.filter(n=>n.schedule.postedAt||n.schedule.topMode||n.schedule.eventStartAt).map(n=>({title:n.title,box:n.box,schedule:n.schedule,issues:n.issues})),persons:master.notices.flatMap(n=>personNames(n.box,n.persons))}));
-          const names=['ProForma Nova','VTuber登龍門','パレデミア学園','パレデミアSolaris','Palette Project','jig.jp所属'].map(n=>n+'/お知らせ');
-          for(const name of names){
-            try{const {source}=await reader.getPage(name);const lines=source.split(/\r?\n/).filter(l=>!/^\s*\/\//.test(l)&&(/#include(?:x)?\(/i.test(l)&&/お知らせ|マスター/i.test(l)));console.log('BOX '+JSON.stringify({name,lines,headings:source.split(/\r?\n/).filter(l=>/^\*|^#fold\(/.test(l))}));}
-            catch(e){console.log('BOX '+JSON.stringify({name,error:e.code??'unknown'}));}
-          }
-          const active=[];
-          for(const name of active){
-            try{const {source}=await reader.getPage(name);const lines=source.split(/\r?\n/).filter(l=>!/^\s*\/\//.test(l)&&/#include(?:x)?\(/i.test(l)&&/お知らせ|マスター/i.test(l));console.log('PERSON '+JSON.stringify({name,lines}));}
-            catch(e){console.log('PERSON '+JSON.stringify({name,error:e.code??'unknown'}));}
-          }
-          NODE
+      - run: node src/migrate-box-references-once.js
