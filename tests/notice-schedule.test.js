@@ -13,7 +13,7 @@ const source=generateNotice({...draft,schedule}),parsed=parseMaster(source),n=pa
 test('new box top defaults to weekly for every box',()=>{
  for(const box of ['PN','PD','PP','TB','PS','JG','OT']){
   const notice=parseMaster(generateNotice({...draft,box})).notices[0];
-  assert.deepEqual(notice.schedule,{postedAt:'2026-12-01',topMode:'WEEKLY'});
+  assert.deepEqual(notice.schedule,{hideAt:'2026-12-08T00:00:00'});
   assert.equal(evaluateSchedule(notice,jst('2027-01-01')).desiredBoxTop,'OFF');
   assert.equal(evaluateSchedule({...notice,boxTop:'OFF'},jst('2027-01-01')).action,'keep');
  }
@@ -46,7 +46,7 @@ test('schedule-only edit adds or clears tags without altering body, existing fla
  const old=generateNotice(draft),p=parseMaster(old),target=await fingerprint(p,p.notices[0]);
  const op=normalizeOperation({operationId:id,kind:'edit',target,schedule:{...schedule,postedAt:draft.announcedAt}});
  const plan=await planOperation(old,op),next=parseMaster(plan.after);
- assert.deepEqual(next.notices[0].schedule,{postedAt:draft.announcedAt,...schedule});
+ assert.deepEqual(next.notices[0].schedule,schedule);
  assert.equal(next.notices[0].boxTop,'ON');
  assert.equal(next.sections[0].raw.split('\n').slice(1).join('\n'),p.sections[0].raw.split('\n').slice(1).join('\n'));
  const clear=previewFlags(next,next.notices[0].id,{},{});assert.deepEqual(parseMaster(clear.after).notices[0].schedule,{});
@@ -57,7 +57,7 @@ test('countdown alone never authorizes scheduled deletion',()=>{
  assert.notEqual(evaluateSchedule(old,jst('2027-01-01')).action,'delete');
 });
 
-test('posting date is distinct from announcement date and existing tag order stays intact',()=>{const source=generateNotice({...draft,schedule:{postedAt:'2026-12-03'}});assert.match(source,/BOXTOP:ON SWITCH:OPEN POSTDATE:2026-12-03/);const notice=parseMaster(source).notices[0];assert.equal(notice.schedule.postedAt,'2026-12-03');assert.deepEqual(notice.announcedCandidates,['2026-12-01']);});
+test('only the three date identifiers are emitted',()=>{const src=generateNotice({...draft,schedule:{postedAt:'2026-12-03',topMode:'CONTINUOUS'}});assert.doesNotMatch(src,/POSTDATE:|TOPMODE:|EVENTSTART:/);assert.deepEqual(parseMaster(src).notices[0].schedule,{});});
 
 test('graduation, retirement and related keywords do not alter lifecycle rules',()=>{
  for(const title of ['卒業のお知らせ','引退のお知らせ','退学のお知らせ','活動終了のお知らせ','契約終了のお知らせ','卒業記念グッズ']){
@@ -79,15 +79,10 @@ test('weekly goods uses announcement and sale dates; close windows remain visibl
  assert.equal(evaluateSchedule(short,jst('2026-12-08')).action,'keep');
  assert.equal(evaluateSchedule({...n,schedule:{topMode:'CONTINUOUS'}},jst('2026-12-10')).action,'keep');
 });
-test('legacy ON adopts weekly with persisted mode; ambiguous OFF is untouched; events need explicit dates',()=>{
- const n=parseMaster(generateNotice(draft)).notices[0],legacy={...n,schedule:{}};
- assert.deepEqual(evaluateSchedule(legacy,jst('2026-12-10')).schedule,{topMode:'WEEKLY'});
- assert.equal(evaluateSchedule({...legacy,boxTop:'OFF'},jst('2026-12-20')).action,'keep');
- assert.equal(evaluateSchedule({...legacy,type:'EVENT'},jst('2026-12-20')).action,'hold');
-});
+test('untagged notices keep their current state and legacy explicit weekly is supported',()=>{const n=parseMaster(generateNotice(draft)).notices[0];assert.equal(evaluateSchedule({...n,schedule:{}},jst('2026-12-10')).action,'keep');assert.deepEqual(evaluateSchedule({...n,schedule:{topMode:'WEEKLY'}},jst('2026-12-10')).schedule,{hideAt:'2026-12-08T00:00:00'});});
 
 test('confirmed event start enables standard weekly redisplay',()=>{
- const n=parseMaster(generateNotice({...draft,type:'EVENT',schedule:{eventStartAt:'2026-12-24T20:00:00'}})).notices[0];
+ const n=parseMaster(generateNotice({...draft,type:'EVENT',schedule:{topMode:'WEEKLY',eventStartAt:'2026-12-24T20:00:00'}})).notices[0];
  assert.equal(evaluateSchedule(n,jst('2026-12-09')).desiredBoxTop,'OFF');
  assert.equal(evaluateSchedule({...n,boxTop:'OFF'},jst('2026-12-18')).desiredBoxTop,'ON');
 });

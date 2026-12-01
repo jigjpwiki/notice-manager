@@ -2,7 +2,7 @@
 import {parseMaster} from './parser.js';
 import {generateNotice} from './templates.js';
 import {patchContent,normalizeContent} from './content-edit.js';
-import {SCHEDULE_TAGS,normalizeSchedule,scheduleTokens,hasTopSchedule} from './notice-schedule.js';
+import {READ_SCHEDULE_TAGS,resolvedSchedule,scheduleTokens,hasTopSchedule} from './notice-schedule.js';
 function select(parsed,id){
   const n=parsed.notices.find(x=>x.id===id);
   if(!n||n.issues.length)throw Error('このお知らせは構造の確認が必要です。');
@@ -28,7 +28,7 @@ export function previewFlags(parsed,id,flags={},schedule=undefined,content=undef
   const pairs=Object.entries(flags);
   if((!pairs.length&&schedule===undefined&&content===undefined)||pairs.some(([k,v])=>!['FRONT','BOXTOP'].includes(k)||!['ON','OFF'].includes(v)))throw Error('掲載先の指定が不正です。');
   if(n.format==='open-only'&&pairs.some(([,v])=>v==='ON'))throw Error('個人専用形式を他の掲載先に変更するには形式確認が必要です。');
-  const dates=schedule===undefined?undefined:normalizeSchedule(schedule);
+  const dates=schedule===undefined?undefined:resolvedSchedule(n,schedule);
   const changes=content===undefined?undefined:normalizeContent(content);
   if(hasTopSchedule(dates)&&(n.format!=='pair'||!['ON','OFF'].includes(n.boxTop)))throw Error('この形式では箱トップの自動予定を設定できません。');
   const patches=parts.map(s=>{
@@ -41,7 +41,7 @@ export function previewFlags(parsed,id,flags={},schedule=undefined,content=undef
           body=body.replace(pattern,(_,prefix)=>prefix+k+':'+v);
         }
         if(dates!==undefined){
-          for(const tag of Object.values(SCHEDULE_TAGS))body=body.replace(new RegExp('(?:^|\\s)'+tag+':[^\\s]+(?=\\s|$)','g'),'');
+          for(const tag of Object.values(READ_SCHEDULE_TAGS))body=body.replace(new RegExp('(?:^|\\s)'+tag+':[^\\s]+(?=\\s|$)','g'),'');
           const tokens=scheduleTokens(dates);if(tokens.length)body=body.trimEnd()+' '+tokens.join(' ');
         }
         return '&null{'+body+'};';

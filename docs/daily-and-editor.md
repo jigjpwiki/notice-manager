@@ -56,3 +56,6 @@
 
 ### 自動処理の実行経路
 EVENTSTART（開催日時、JST）から7日前の再表示を算出。日次Actionsは最新マスターと個人参照を読み、最大20件を既存の永続キューに登録する。実行直前にも最新の指紋・日時・個人参照を再確認。不明な参照・BOXTOP依存の個人ページは保留。CloudflareとGitHub双方の DAILY_WRITE_ENABLED=true および WIKI_WRITE_ENABLED=true が必要。既存のwrite_unverified停止が解消するまで有効化しない。自動削除は明示DELETEATのみ。イベント後のアーカイブ販売に伴う2回目の表示切替は別途対応。
+
+## 2026-12-02 日時識別子の簡素化（最新）
+新規保存はTOPHIDE/TOPSHOW/DELETEATの3種類のみ。告知日は&new(nodate)を利用。標準7日ルールは登録・編集時に具体日時へ変換する。継続表示はTOPHIDE/TOPSHOWなし。旧POSTDATE/TOPMODE/EVENTSTARTは読取互換のみ維持し、日時設定を保存すると除去する。日時指定なしの既存告知を自動変更しない（既存分への標準予定追加は別途確認・移行）。日次実反映は停止中。

@@ -1,4 +1,4 @@
-import {SCHEDULE_TAGS,scheduleFromTags,normalizeSchedule,hasTopSchedule} from './notice-schedule.js';
+import {READ_SCHEDULE_TAGS,scheduleFromTags,normalizeSchedule,hasTopSchedule} from './notice-schedule.js';
 // Read-only parser. No mutation, no network, no normalization of the original source.
 export const TYPES=['OFFICIALNEWS','NEWS','EVENT','SCHOOL','MEDIA','COLAB','GOODSLIMIT','GOODSNORMAL','OFFICIALSTREAMS','SCHEDULEDSTREAMS','FANBOX','TALKPORT','OTHER'];
 export const BOXES={PN:'ProForma Nova',TB:'VTuber登龍門',PD:'パレデミア学園',PS:'パレデミアソラリス',PP:'Palette Project',JG:'jig.jp所属',OT:'その他'};
@@ -12,7 +12,7 @@ export function parseTags(raw){
   if(!matches.length||raw.slice(0,matches[0].index).trim())issues.push('invalid-tag-syntax');
   for(let i=0;i<matches.length;i++){
     const m=matches[i],key=m[1],value=raw.slice(m.index+m[0].length,matches[i+1]?.index??raw.length).trim();
-    if(!['TYPE','BOX','PERSON','FRONT','BOXTOP','SWITCH',...Object.values(SCHEDULE_TAGS)].includes(key)){issues.push('unknown-tag:'+key);continue;}
+    if(!['TYPE','BOX','PERSON','FRONT','BOXTOP','SWITCH',...Object.values(READ_SCHEDULE_TAGS)].includes(key)){issues.push('unknown-tag:'+key);continue;}
     if(!value||/[A-Z]+:/.test(value)){issues.push('invalid-value:'+key);continue;}
     if(key==='PERSON'){persons.push(value);continue;}
     if(key in tags)issues.push('duplicate-tag:'+key);

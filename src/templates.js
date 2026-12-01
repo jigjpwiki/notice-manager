@@ -1,6 +1,6 @@
 import {BOXES,TYPES} from './parser.js';
 import {jst} from './policy.js';
-import {normalizeSchedule,scheduleTokens,hasTopSchedule} from './notice-schedule.js';
+import {normalizeSchedule,scheduleTokens,hasTopSchedule,standardSchedule,isEvent} from './notice-schedule.js';
 const labels={OFFICIALNEWS:'公式',NEWS:'新着情報',EVENT:'イベント情報',SCHOOL:'学内イベント',MEDIA:'メディア情報',COLAB:'コラボイベント',GOODSLIMIT:'グッズ情報（期間限定）',GOODSNORMAL:'グッズ情報（常設）',OFFICIALSTREAMS:'公式配信',SCHEDULEDSTREAMS:'定期配信',FANBOX:'FANBOX',TALKPORT:'TalkPort',OTHER:'その他'};
 const names={PN:'ぷろのゔぁ',PD:'パレデミア学園',PP:'パレプロ',PS:'パレデミアソラリス',TB:'VTuber登龍門',JG:'jig.jp',OT:'その他'};
 export function extractTweetId(input){
@@ -22,9 +22,9 @@ export function generateNotice(draft){
   const tweetId=extractTweetId(draft.url);
   if(!tweetId)throw Error('初期版は公式X/Twitter投稿URLのみ対応');
   if(!/^\d{4}-\d{2}-\d{2}$/.test(draft.announcedAt??'')||jst(draft.announcedAt)===null)throw Error('告知日を確認');
-  const supplied=draft.schedule??{};
-  const topMode=supplied.topMode??(supplied.hideAt||supplied.showAt?'MANUAL':draft.boxTop&&!['GOODSNORMAL','FANBOX','SCHEDULEDSTREAMS'].includes(type)?'WEEKLY':'CONTINUOUS');
-  const schedule=normalizeSchedule({...supplied,topMode,postedAt:supplied.postedAt||draft.announcedAt});
+  const supplied=normalizeSchedule(draft.schedule??{});
+  const standard=draft.schedule===undefined||supplied.topMode==='WEEKLY';
+  const schedule=standard&&(!isEvent(type)||supplied.eventStartAt)?standardSchedule({type,announcedAt:draft.announcedAt,saleEndAt:draft.saleEndAt,eventStartAt:supplied.eventStartAt,deleteAt:supplied.deleteAt,boxTop:draft.boxTop}):supplied;
   if(hasTopSchedule(schedule)&&!draft.front&&!draft.boxTop)throw Error('箱トップの掲載予定にはOPEN/CLOSEペアが必要です。');
   let headline=title;
   if(type==='GOODSLIMIT'){
@@ -35,5 +35,5 @@ export function generateNotice(draft){
   const tags=['TYPE:'+type,'BOX:'+box,...persons.map(x=>'PERSON:'+x),'FRONT:'+(draft.front?'ON':'OFF'),'BOXTOP:'+(draft.boxTop?'ON':'OFF')].join(' ');
   const category=names[box]+labels[type];
   const switches=draft.front||draft.boxTop?['OPEN','CLOSE']:['OPEN'];
-  return switches.map(sw=>'*'+category+' &null{'+tags+' SWITCH:'+sw+' '+scheduleTokens(schedule).join(' ')+'};\n#fold('+headline+','+sw.toLowerCase()+'){{\n'+headline+'\n#twitter_tweet('+tweetId+')\n}}').join('\n\n')+'\n';
+  return switches.map(sw=>'*'+category+' &null{'+tags+' SWITCH:'+sw++(scheduleTokens(schedule).length?' '+scheduleTokens(schedule).join(' '):'')+'};\n#fold('+headline+','+sw.toLowerCase()+'){{\n'+headline+'\n#twitter_tweet('+tweetId+')\n}}').join('\n\n')+'\n';
 }
