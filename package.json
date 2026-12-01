@@ -1,0 +1,14 @@
+{
+  "name": "notice-manager",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test",
+    "dev": "node src/server.js",
+    "inspect": "node src/cli.js"
+  }
+}

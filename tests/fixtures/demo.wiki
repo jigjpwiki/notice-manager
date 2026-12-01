@@ -1,0 +1,31 @@
+*お知らせの作り方
+ *サンプル &null{TYPE:NEWS BOX:PN FRONT:ON BOXTOP:ON SWITCH:OPEN};
+ #fold(説明,open){{
+ #twitter_tweet(123456789000)
+ }}
+*以下お知らせ [#separator]
+
+*パレデミア学園グッズ情報（期間限定） &null{TYPE:GOODSLIMIT BOX:PD PERSON:サンプルA PERSON:サンプルB FRONT:ON BOXTOP:ON SWITCH:OPEN}; [#same0001]
+#fold(記念グッズ&new(nodate){2026-12-01};,open){{
+記念グッズ&countdown(2026-12-24 23:59:59){販売終了};
+#twitter_tweet(123456789001)
+}}
+*パレデミア学園グッズ情報（期間限定） &null{TYPE:GOODSLIMIT BOX:PD PERSON:サンプルB PERSON:サンプルA FRONT:ON BOXTOP:ON SWITCH:CLOSE}; [#same0001]
+#fold(記念グッズ&new(nodate){2026-12-01};,close){{
+記念グッズ&countdown(2026-12-24 23:59:59){販売終了};
+#twitter_tweet(123456789001)
+}}
+
+//保持するコメント
+*個人お知らせ &null{TYPE:GOODSLIMIT BOX:PD PERSON:サンプルC FRONT:OFF BOXTOP:OFF SWITCH:OPEN}; [#same0001]
+#fold(限定グッズ 11/30まで,open){{
+#twitter_tweet(https://x.com/example/status/123456789002)
+}}
+*常設グッズ &null{TYPE:GOODSNORMAL BOX:PP};
+常設ストア案内
+*新着情報 &null{TYPE:NEWS BOX:PN FRONT:ON BOXTOP:OFF SWITCH:OPEN};
+#fold(卒業のお知らせ,open){{
+卒業のお知らせ
+}}
+*旧形式 &null{TYPE:OFFICIALSTREAMSBOX:PP};
+定期配信
