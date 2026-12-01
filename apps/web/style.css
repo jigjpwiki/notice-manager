@@ -12,3 +12,50 @@
 body{min-height:100dvh}header{flex:none;height:56px;z-index:10}main{max-width:1680px;width:100%;padding:20px 24px 8px}.intro{min-height:46px;align-items:center}.intro h1{font-size:24px}nav{margin:12px 0 10px}.stats{margin-bottom:12px}.stats div{padding:8px 14px}.stats strong{font-size:20px}button,select,input:not([type=checkbox]),summary{min-height:40px}button{padding:9px 14px;transition:background .12s,border-color .12s}button:hover:not(:disabled){filter:none;background:#edf1f5}.primary:hover:not(:disabled){background:#194b85;color:white}.danger:hover:not(:disabled){background:#fff2f1}.primary{font-weight:600}button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible,a:focus-visible{outline:2px solid #2e6ab1;outline-offset:2px}.checkTarget,.checks label{display:flex;align-items:center;gap:8px;min-height:40px;padding:7px 10px;cursor:pointer;border-radius:5px}.checkTarget:hover,.checks label:hover{background:#edf1f5}input[type=checkbox]{width:17px;height:17px;margin:0;accent-color:#245a9b;cursor:pointer}.toolbar{gap:10px;background:white;flex-wrap:wrap}.toolbar input:first-child{max-width:none}.toolbar select{min-width:150px}.tablewrap{overflow:hidden;display:flex;flex-direction:column;min-height:0}.tableScroll{overflow:auto;min-height:0;flex:1;scrollbar-gutter:stable}.tableScroll table{border-collapse:separate;border-spacing:0}.tableScroll th{position:sticky;top:0;z-index:1;box-shadow:0 1px #dce1e7}.tableScroll tbody tr:not(:has(.empty)){cursor:pointer}.tableScroll td{padding:10px 12px}.tableScroll td:first-child button{min-height:36px;padding:3px 0;width:100%;text-align:left;line-height:1.45}.tableScroll td small{margin-top:0}.tableScroll td .rowAction{min-width:58px;min-height:40px;border:1px solid #dce1e7;border-radius:5px;padding:7px 12px;background:white;text-align:center;color:#35475a}.tableScroll td .rowAction:hover:not(:disabled){background:#e6edf6;border-color:#aabed5}.tableScroll tbody tr.selected{background:#e8f1fb}.workspace aside{align-self:stretch;overflow:auto;min-height:0;flex:0 0 340px;scrollbar-gutter:stable;padding:0 16px 16px;background:white}.workspace aside>.sectionHead{position:sticky;top:0;background:white;padding:12px 0;z-index:2;border-bottom:1px solid #e7ebef}.sectionHead button#closeDetail,#closeEditor{width:44px;height:44px;min-height:44px;display:grid;place-items:center;padding:0;border-radius:6px}.sectionHead button#closeDetail:hover,#closeEditor:hover{background:#e8edf2}.metadata{display:grid;grid-template-columns:74px 1fr;gap:9px 10px;font-size:13px;margin:16px 0}.metadata dt{color:#687582}.metadata dd{margin:0;overflow-wrap:anywhere}.detailActions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:16px 0}.detailActions .primary{flex:1}.detailActions a{font-size:12px;color:#526579;padding:10px 0;width:100%}.detailActions+details summary{padding:9px 0}.workspace aside h3{font-size:16px;line-height:1.5;margin:14px 0}.rawPreview summary,.scheduleFields summary{display:flex;align-items:center;gap:8px;list-style:none;padding:6px 2px}.rawPreview summary::before,.scheduleFields summary::before{content:'›';font-size:18px;line-height:1}.rawPreview[open] summary::before,.scheduleFields[open] summary::before{transform:rotate(90deg)}.rawPreview summary:hover,.scheduleFields summary:hover{background:#f6f8fa}.rawPreview{padding:8px 0;border:0}.draftgrid form,#editForm{padding:8px 22px 0}.formActions{position:sticky;bottom:0;z-index:2;background:white;margin:12px -22px 0;padding:12px 22px;gap:8px}.dialogHead{padding:10px 22px}.editIdentity{padding:10px 0;border-bottom:1px solid #e7ebef}.editIdentity small{margin-top:3px}.editIdentity strong{font-weight:600}#editError:empty,#draftError:empty{display:none}#editError{color:#a83a33}input:disabled{background:#f2f4f6;color:#697687}.checks{gap:4px;flex-wrap:wrap}.checks label{margin:4px 0}.headerRight a{padding:10px 0}.state:empty{display:none}footer{display:flex;align-items:center;gap:16px;font-size:11px;color:#687582;padding:8px 0}footer span{margin-right:auto}footer a{color:inherit;text-decoration:none;padding:6px 0}footer a:hover{text-decoration:underline}#sourceStatus{margin-bottom:8px}#message:not(:empty){margin:0 0 8px}.historyTable{flex:1;min-height:0}.historyTable th{position:sticky;top:0}.legalPage{max-width:720px;padding:24px;margin:auto}.legalPage h1{font-size:24px}.legalPage h2{font-size:16px;margin:24px 0 8px}.legalPage p{color:#394552;margin:8px 0}.legalPage a{color:#245a9b}
 @media(min-width:851px){body:not(.legalBody){height:100dvh;overflow:hidden;display:flex;flex-direction:column}body:not(.legalBody)>main{flex:1;min-height:0;display:flex;flex-direction:column}#list,#history{flex:1;min-height:0;display:flex;flex-direction:column}.workspace{flex:1;min-height:0}.stats{flex:none}footer{flex:none}}
 @media(max-width:850px){main{padding:16px 12px 8px}.workspace{display:block}.tableScroll{max-height:65dvh}.tableScroll table{min-width:680px}.workspace aside:not([hidden]){position:fixed;inset:auto 0 0;max-height:78dvh;z-index:15;border:1px solid #dce1e7;border-radius:12px 12px 0 0;box-shadow:0 -8px 36px #17223322;overflow:auto}.toolbar input:first-child{min-width:150px}.toolbar select{min-width:120px}.stats div{padding:8px 10px}.formActions{margin:12px -16px 0;padding:12px 16px}#editForm,.draftgrid form{padding:8px 16px 0}footer{justify-content:flex-end}.headerRight{gap:8px}.state{letter-spacing:0}nav button{padding:10px 12px}}
+
+/* Compact controls, flexible list height. The table receives all remaining space. */
+body:not(.legalBody)>main{padding:12px 24px 4px}
+.intro{min-height:40px;gap:12px}
+.intro h1{font-size:22px}
+nav{margin:6px 0 8px;min-height:40px;flex:none}
+nav button{padding:9px 14px}
+nav #sourceStatus{margin:0 0 0 auto;padding:0 2px 0 12px;white-space:nowrap;text-align:right;font-size:11px}
+.toolbar{flex:none;padding:8px 12px;gap:8px}
+.toolbar .stats{display:flex;align-items:center;flex:0 0 auto;gap:0;border:0;background:transparent;border-radius:0;margin:0 0 0 auto}
+.toolbar .stats div{display:flex;align-items:baseline;gap:6px;padding:4px 10px;border-right:1px solid #e0e5eb}
+.toolbar .stats div:last-child{border:0;padding-right:0}
+.toolbar .stats small{font-size:11px;white-space:nowrap}
+.toolbar .stats strong{font-size:15px;font-weight:650;margin:0;line-height:1.3;font-variant-numeric:tabular-nums}
+.workspace{min-height:0}
+.tableScroll{flex:1 1 0;min-height:0}
+.tableScroll td{padding-top:8px;padding-bottom:8px}
+body:not(.legalBody)>main>footer{padding:4px 0}
+body:not(.legalBody)>main>footer a{padding:4px 0}
+@media(min-width:851px){
+ body:not(.legalBody)>main{height:auto;flex:1 1 0;min-height:0;margin:0 auto}
+ .intro{flex:none}
+ #list,#history{flex:1 1 0;min-height:0}
+ .workspace{flex:1 1 0;min-height:0}
+ .tablewrap{height:100%;min-height:0}
+}
+@media(max-width:1150px){
+ .toolbar .stats{flex:1 1 100%;margin:0;justify-content:flex-start;border-top:1px solid #e7ebef;padding-top:3px}
+ .toolbar .stats div:first-child{padding-left:0}
+}
+@media(max-width:850px){
+ body:not(.legalBody)>main{padding:10px 12px 4px}
+ nav #sourceStatus{white-space:normal;font-size:10px}
+ .tableScroll{max-height:none;overflow-x:auto;overflow-y:visible}
+ .tablewrap{overflow:visible}
+ .toolbar .stats{flex-basis:100%}
+ .tableScroll th{position:static}
+ .toolbar .stats div{padding:4px 7px}
+}
+@media(max-height:570px) and (min-width:851px){
+ body:not(.legalBody){height:auto;min-height:100dvh;overflow:auto}
+ body:not(.legalBody)>main{display:block}
+ #list,#history{display:block}
+ .workspace{min-height:360px}
+ .tablewrap{height:auto}
+ .tableScroll{max-height:65dvh}
+}
