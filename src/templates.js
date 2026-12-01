@@ -22,7 +22,9 @@ export function generateNotice(draft){
   const tweetId=extractTweetId(draft.url);
   if(!tweetId)throw Error('初期版は公式X/Twitter投稿URLのみ対応');
   if(!/^\d{4}-\d{2}-\d{2}$/.test(draft.announcedAt??'')||jst(draft.announcedAt)===null)throw Error('告知日を確認');
-  const schedule=normalizeSchedule({...draft.schedule,postedAt:draft.schedule?.postedAt||draft.announcedAt});
+  const supplied=draft.schedule??{};
+  const topMode=supplied.topMode??(supplied.hideAt||supplied.showAt?'MANUAL':draft.boxTop&&!['GOODSNORMAL','FANBOX','SCHEDULEDSTREAMS'].includes(type)?'WEEKLY':'CONTINUOUS');
+  const schedule=normalizeSchedule({...supplied,topMode,postedAt:supplied.postedAt||draft.announcedAt});
   if(hasTopSchedule(schedule)&&!draft.front&&!draft.boxTop)throw Error('箱トップの掲載予定にはOPEN/CLOSEペアが必要です。');
   let headline=title;
   if(type==='GOODSLIMIT'){
