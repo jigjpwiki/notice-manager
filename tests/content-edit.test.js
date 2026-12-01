@@ -22,3 +22,12 @@ test('complex title is never regenerated or overwritten',()=>{
  const p=parseMaster(source.replaceAll('元のお知らせ','[[元のお知らせ>別ページ]]')),n=p.notices[0];
  assert.equal(editableContent(p,n).title,null);assert.throws(()=>previewFlags(p,n.id,{},undefined,{title:'新タイトル'}));
 });
+
+test('recognized limited goods deadline changes visible caption and countdown in both copies',()=>{
+ const p=parseMaster(generateNotice({...draft,type:'GOODSLIMIT',saleEndAt:'2026-12-24 23:59:59'})),n=p.notices[0];
+ assert.equal(editableContent(p,n).deadlineAt,'2026-12-24T23:59:59');
+ const next=parseMaster(previewFlags(p,n.id,{},undefined,{deadlineAt:'2026-12-28T21:00:00'}).after);
+ assert.deepEqual(next.notices[0].issues,[]);assert.deepEqual(next.notices[0].deadlineCandidates,['2026-12-28 21:00:00']);
+ assert.match(next.notices[0].title,/12\/28 21:00まで/);
+ assert.ok(!next.source.includes('2026-12-24 23:59:59'));
+});
