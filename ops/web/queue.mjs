@@ -4,7 +4,7 @@ const ACTIVE=new Set(['accepted','dispatching','queued','running']);
 const TERMINAL=new Set(['validated','verified','conflict','failed','write_unverified']);
 const MIN=60000,MAX_PENDING=50;
 const response=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store'}});
-const publicRecord=o=>({operationId:o.operationId,kind:o.input.kind,title:o.input.draft?.title??(o.input.kind==='delete'?'掲載終了':'掲載先変更'),state:o.state,durablyAccepted:true,createdAt:o.createdAt,updatedAt:o.updatedAt,runId:o.runId??null,dryRun:o.dryRun,reason:o.reason??null});
+const publicRecord=o=>({operationId:o.operationId,kind:o.input.kind,title:o.input.draft?.title??o.input.label??(o.input.kind==='delete'?'掲載終了':'編集'),state:o.state,durablyAccepted:true,createdAt:o.createdAt,updatedAt:o.updatedAt,runId:o.runId??null,dryRun:o.dryRun,reason:o.reason??null});
 export class NoticeQueue {
   constructor(ctx,env){this.ctx=ctx;this.env=env;this.s=ctx.storage;this.reader=createWikiReader({env,cacheMs:60000});}
   lock(fn){return this.ctx.blockConcurrencyWhile(fn);}

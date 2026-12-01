@@ -1,12 +1,12 @@
 import {parseMaster,BOXES} from '/src/parser.js';
-import {evaluate} from '/src/policy.js';
+import {editableContent} from '/src/content-edit.js';
 import {generateNotice} from '/src/templates.js';
 import {assessCandidate} from '/src/audit.js';
 import {previewCreate,previewFlags,previewDelete} from '/src/edit-preview.js';
 import {submissionStatus} from '/src/submission-status.js';
 import {fingerprint} from '/src/operation.js';
 import {displayWikiText} from '/src/display-text.js';
-import {evaluateSchedule} from '/src/notice-schedule.js';
+
 import {personNames,personOptions,personSearchTerms,normalizePersonInput} from '/src/person-names.js';
 const $=id=>document.getElementById(id);
 let snapshot=null,selected=null,loadVersion=0,liveSnapshot=false,capabilities={submissions:false},pending=null,busy=false,changeOperation=null,receiptComplete=false,view='list',editorView='draft',receiptOrigin='draft',historyBusy=false,historyEntries=[],receiptId=null;
@@ -19,64 +19,101 @@ function load(source,origin='ファイル',fetchedAt=null,cached=false){
   snapshot=parseMaster(source);liveSnapshot=origin==='WIKIWIKI API';selected=null;$('detailPane').hidden=true;
   syncPersonOptions();
   $('message').textContent=snapshot.unknown.length?'未知の見出し '+snapshot.unknown.length+' 件。変更対象にはしません。':'';
-  $('sourceStatus').textContent=origin+(fetchedAt?' · '+new Date(fetchedAt).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})+' JST'+(cached?'（キャッシュ）':''):'');
+  $('sourceStatus').textContent=(fetchedAt?'更新: '+new Date(fetchedAt).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})+' JST'+(cached?'（キャッシュ）':''):'');
   $('count').textContent=snapshot.notices.length;
   $('review').textContent=snapshot.notices.filter(n=>n.issues.length).length;
   $('deadline').textContent=snapshot.notices.filter(n=>assessCandidate(n).status==='elapsed-candidate').length;
   $('detail').textContent='一覧からお知らせを選択してください。';render();
 }
 function render(){
-  const q=$('search').value.toLowerCase(),box=$('boxFilter').value;
+  const q=$('search').value.trim().toLowerCase(),box=$('boxFilter').value;
   $('rows').replaceChildren();
   if(!snapshot)return;
   for(const n of snapshot.notices.filter(n=>(!box||box===n.box)&&(!$('onlyReview').checked||n.issues.length)&&[displayWikiText(n.title),n.title,n.category,...personSearchTerms(n.box,n.persons)].join(' ').toLowerCase().includes(q))){
-    const tr=el('tr'),td=el('td'),button=el('button',displayWikiText(n.title));button.type='button';button.addEventListener('click',()=>detail(n));td.append(button,el('small',personNames(n.box,n.persons).join(' / ')||displayWikiText(n.category)));const state=el('td'),pill=el('span',candidateLabel(n));pill.className='tableState '+assessCandidate(n).status;state.append(pill);const open=el('button','詳細 ›');open.className='rowAction';open.onclick=()=>detail(n);const action=el('td');action.append(open);tr.append(td,el('td',BOXES[n.box]??'不明'),el('td',n.schedule?.postedAt||n.announcedCandidates.join(' / ')||'—'),el('td',n.schedule?.deleteAt?.replace('T',' ')||n.deadlineCandidates.join(' / ')||'—'),state,action);tr.classList.toggle('selected',selected===n.id);$('rows').append(tr);
+    const tr=el('tr'),td=el('td'),button=el('button',displayWikiText(n.title));button.type='button';button.addEventListener('click',()=>detail(n));td.append(button,el('small',personNames(n.box,n.persons).join(' / ')||displayWikiText(n.category)));const state=el('td'),pill=el('span',candidateLabel(n));pill.className='tableState '+assessCandidate(n).status;state.append(pill);const open=el('button','編集');open.className='rowAction';open.disabled=!!n.issues.length;open.onclick=e=>{e.stopPropagation();detail(n);startEdit(n);};const action=el('td');action.append(open);tr.onclick=e=>{if(!e.target.closest('button'))detail(n);};tr.append(td,el('td',BOXES[n.box]??'不明'),el('td',n.announcedCandidates.join(' / ')||'—'),el('td',n.schedule?.deleteAt?.replace('T',' ')||n.deadlineCandidates.join(' / ')||'—'),state,action);tr.dataset.id=n.id;tr.classList.toggle('selected',selected===n.id);$('rows').append(tr);
   }
   if(!$('rows').children.length){const tr=el('tr'),td=el('td','該当するお知らせがありません');td.colSpan=6;td.className='empty';tr.append(td);$('rows').append(tr);}
 }
 const candidateLabel=n=>({'structure-review':'構造要確認','protected':'保護','permanent':'常設','no-deadline':'期限未確認','date-review':'日時要確認','elapsed-candidate':'期限超過候補','upcoming-candidate':'終了間近候補','future-candidate':'期限候補あり'}[assessCandidate(n).status]);
 function showPlan(plan,operation=null){
   changeOperation=operation;$('confirmChange').hidden=!operation||!capabilities.submissions||!liveSnapshot||!plan.changed;
-  $('changeTitle').textContent=({create:'新規登録',edit:'掲載先の編集',delete:'掲載終了'})[plan.kind]+' — 差分確認';
+  $('changeTitle').textContent=({create:'新規登録',edit:'編集',delete:'掲載終了'})[plan.kind]+' — 差分確認';
   $('changeBefore').textContent=plan.patches.map(p=>p.before||'（追加）').join('\n\n');
   $('changeAfter').textContent=plan.patches.map(p=>p.after||'（削除）').join('\n\n');
-  $('changeSummary').textContent=plan.kind==='delete'?'このお知らせを全掲載先から削除します。':plan.kind==='edit'?(operation?.schedule!==undefined?'掲載期間または掲載先を更新します。箱トップの手動切替は以前の非表示・再表示予定を解除します。':'選択した掲載先の設定を更新します。'):'入力したお知らせの登録内容を確認できます。';openEditor('change');
+  $('changeSummary').textContent=plan.kind==='delete'?'全掲載先から削除します。':plan.kind==='edit'?'変更を保存します。':'';openEditor('change');
 }
-$('closeChange').onclick=()=>{if(changeOperation)closeEditor();else openEditor('draft');};
+$('closeChange').onclick=()=>{if(changeOperation?.kind==='edit')openEditor('edit');else if(changeOperation)closeEditor();else openEditor('draft');};
+let editContext=null,changeBack='edit';
+const labels={title:'タイトル',persons:'対象ライバー',announcedAt:'告知日',url:'Xの投稿URL',postedAt:'掲載日',hideAt:'箱トップ 非表示日時',showAt:'箱トップ 再表示日時',deleteAt:'削除日時'};
 function detail(n){
-  selected=n.id;$('detailPane').hidden=false;render();const panel=$('detail');panel.replaceChildren(el('h3',displayWikiText(n.title)),el('p',displayWikiText(n.category)),el('p','対象ライバー: '+(personNames(n.box,n.persons).join(' / ')||'指定なし')),el('p','告知日候補: '+(n.announcedCandidates.join(' / ')||'なし')),el('p','期限候補: '+(n.deadlineCandidates.join(' / ')||'なし')),el('p','FRONT: '+(n.front??'—')+' / BOXTOP: '+(n.boxTop??'—')),el('p','判定: '+evaluate(n).reason));
-  const schedule=n.schedule??{},planned=evaluateSchedule(n);
-  panel.append(el('p','掲載期間: '+(schedule.hideAt||schedule.showAt||schedule.deleteAt?'日時指定あり（自動処理は検証中）':'継続表示・手動管理')));
-  if(schedule.hideAt)panel.append(el('p','箱トップ非表示: '+schedule.hideAt.replace('T',' ')));
-  if(schedule.showAt)panel.append(el('p','箱トップ再表示: '+schedule.showAt.replace('T',' ')));
-  if(schedule.deleteAt)panel.append(el('p','全掲載先から削除: '+schedule.deleteAt.replace('T',' ')));
-  if(planned.action==='delete'||planned.action==='set-box-top')panel.append(el('p','予定日時に到達しています（検証のみ）'));
-  if(n.issues.length)panel.append(el('p',n.issues.join(' / ')));
-  if(!n.issues.length&&!n.protectedNotice){
-    const controls=el('div');controls.className='editControls';
-    const flags={};
-    for(const [key,label,value] of [['FRONT','Wikiトップ',n.front],['BOXTOP','箱トップ',n.boxTop]]){
-      if(!['ON','OFF'].includes(value))continue;
-      const row=el('label'),check=el('input');check.type='checkbox';check.checked=value==='ON';check.disabled=n.format==='open-only';row.append(check,document.createTextNode(' '+label));controls.append(row);flags[key]=check;
-    }
-    const scheduleEditor=el('details');scheduleEditor.className='scheduleFields';scheduleEditor.append(el('summary','掲載期間の設定（任意）'),el('p','空欄は自動処理なし。設定した予定は日次検証の対象になります。'));
-    const dateInputs={};
-    for(const [key,label,type] of [['postedAt','掲載日','date'],['hideAt','箱トップ 非表示日時','datetime-local'],['showAt','箱トップ 再表示日時','datetime-local'],['deleteAt','全掲載先から削除する日時','datetime-local']]){
-      if((key==='hideAt'||key==='showAt')&&n.format!=='pair')continue;
-      const row=el('label',label),field=el('input');field.type=type;if(type==='datetime-local')field.step='1';field.value=schedule[key]??'';row.append(field);scheduleEditor.append(row);dateInputs[key]=field;
-    }
-    controls.append(scheduleEditor);
-    const error=el('p');error.setAttribute('role','alert');
-    const saveSettings=el('button','掲載期間の変更を確認');saveSettings.type='button';saveSettings.onclick=async()=>{try{const dates=Object.fromEntries(Object.entries(dateInputs).map(([k,v])=>[k,fullScheduleDate(v.value)]));showPlan(previewFlags(snapshot,n.id,{},dates),{kind:'edit',target:await fingerprint(snapshot,n),flags:{},schedule:dates});error.textContent='';}catch(e){error.textContent=e.message;}};controls.append(saveSettings);
-    if(Object.keys(flags).length&&n.format!=='open-only'){
-      const edit=el('button','掲載先の変更を確認');edit.type='button';edit.onclick=async()=>{try{const values=Object.fromEntries(Object.entries(flags).map(([k,v])=>[k,v.checked?'ON':'OFF']));const dates=values.BOXTOP!==n.boxTop?{postedAt:schedule.postedAt??'',deleteAt:schedule.deleteAt??''}:undefined;showPlan(previewFlags(snapshot,n.id,values,dates),{kind:'edit',target:await fingerprint(snapshot,n),flags:values,...(dates===undefined?{}:{schedule:dates})});error.textContent='';}catch(e){error.textContent=e.message;}};controls.append(edit);
-    }
-    const del=el('button','削除内容を確認');del.type='button';del.className='danger';del.onclick=async()=>{try{showPlan(previewDelete(snapshot,n.id),{kind:'delete',target:await fingerprint(snapshot,n)});error.textContent='';}catch(e){error.textContent=e.message;}};controls.append(del,error);panel.append(controls);
-  }
-  const raw=el('details');raw.append(el('summary','Wiki記法（詳細）'),el('p','PERSON: '+(n.persons.join(' / ')||'なし')),el('pre',n.sections.map(i=>snapshot.sections[i].raw).join('\n\n')));panel.append(raw);
+ selected=n.id;$('detailPane').hidden=false;
+ for(const row of $('rows').children)row.classList.toggle('selected',row.dataset.id===n.id);
+ const panel=$('detail'),schedule=n.schedule??{};
+ panel.replaceChildren(el('h3',displayWikiText(n.title)));
+ const dl=el('dl');dl.className='metadata';
+ for(const [label,value] of [['所属',BOXES[n.box]??'—'],['分類',displayWikiText(n.category)],['ライバー',personNames(n.box,n.persons).join('、')||'—'],['告知日',n.announcedCandidates.join(' / ')||'—'],['掲載日',schedule.postedAt||'—'],['期限',n.deadlineCandidates.join(' / ')||'—'],['掲載先',[n.front==='ON'?'Wikiトップ':'',n.boxTop==='ON'?'箱トップ':'',n.persons.length?'個人ページ':''].filter(Boolean).join('、')||'—'],['状態',candidateLabel(n)],['非表示',schedule.hideAt],['再表示',schedule.showAt],['削除予定',schedule.deleteAt]]){
+  if(value===undefined)continue;dl.append(el('dt',label),el('dd',String(value).replace('T',' ')));
+ }
+ panel.append(dl);
+ const actions=el('div');actions.className='detailActions';
+ if(!n.issues.length){
+  const edit=el('button','編集');edit.className='primary';edit.onclick=()=>startEdit(n);actions.append(edit);
+  if(!n.protectedNotice){const del=el('button','削除');del.className='danger';del.onclick=async()=>{try{changeBack='detail';showPlan(previewDelete(snapshot,n.id),{kind:'delete',target:await fingerprint(snapshot,n),label:displayWikiText(n.title)});}catch(e){panel.append(el('p',e.message));}};actions.append(del);}
+ }else panel.append(el('p','構造要確認。Wikiで編集してください。'));
+ const link=el('a','Wikiで編集 ↗');link.href='https://wikiwiki.jp/jigjp/?cmd=edit&page='+encodeURIComponent('FrontPage/重要なお知らせ/マスター');link.target='_blank';link.rel='noopener noreferrer';actions.append(link);panel.append(actions);
+ const raw=el('details');raw.append(el('summary','Wiki記法'),el('pre',n.sections.map(i=>snapshot.sections[i].raw).join('\n\n')));panel.append(raw);
+ if(n.issues.length)raw.append(el('p',n.issues.join(' / ')));
 }
-$('file').addEventListener('change',async e=>{const file=e.target.files?.[0];if(file){const version=++loadVersion;if(file.size>2_000_000){$('message').textContent='ファイルが大きすぎます（2 MBまで）';return;}try{const source=await file.text();if(version===loadVersion)load(source,'ローカルファイル');}catch{if(version===loadVersion)$('message').textContent='ファイルの読み込みに失敗';}}});
-$('demo').addEventListener('click',async()=>{const version=++loadVersion;try{const res=await fetch('/demo.wiki');if(!res.ok)throw Error('サンプルの取得に失敗');const source=await res.text();if(version===loadVersion)load(source,'サンプル（架空データ）');}catch(e){if(version===loadVersion)$('message').textContent=e.message;}});
+function startEdit(n){
+ if(busy||pending||n.issues.length)return;
+ resetReceipt();const p=snapshot,initial=editableContent(p,n),fields=$('editFields');fields.replaceChildren();
+ const inputs={},flags={},dates={};
+ function field(parent,key,value,type='text',disabled=false){
+  const row=el('label',labels[key]??key),input=el('input');input.type=type;input.value=value??'';input.disabled=disabled;
+  if(type==='datetime-local')input.step='1';row.append(input);parent.append(row);return input;
+ }
+ const info=el('div');info.className='editIdentity';info.append(el('strong',BOXES[n.box]??'—'),el('small',displayWikiText(n.category)));fields.append(info);
+ inputs.title=field(fields,'title',initial.title??displayWikiText(n.title),'text',initial.title===null);
+ inputs.persons=field(fields,'persons',initial.persons.join('、'));inputs.persons.placeholder='複数は「、」区切り';
+ inputs.announcedAt=field(fields,'announcedAt',initial.announcedAt,'date',initial.announcedAt===null);
+ inputs.url=field(fields,'url',initial.url,'url',initial.url===null);
+ if(initial.title===null||initial.announcedAt===null||initial.url===null)fields.append(el('small','編集できない項目はWikiで変更してください。'));
+ const checks=el('div');checks.className='checks';
+ for(const [key,label,value] of [['FRONT','Wikiトップ',n.front],['BOXTOP','箱トップ',n.boxTop]]){
+  if(!['ON','OFF'].includes(value))continue;
+  const row=el('label'),input=el('input');input.type='checkbox';input.checked=value==='ON';input.disabled=n.format==='open-only';row.append(input,document.createTextNode(label));checks.append(row);flags[key]=input;
+ }
+ fields.append(checks);
+ if(!n.protectedNotice){
+  const schedule=el('details');schedule.className='scheduleFields';schedule.append(el('summary','掲載期間'));
+  for(const [key,type] of [['postedAt','date'],['hideAt','datetime-local'],['showAt','datetime-local'],['deleteAt','datetime-local']]){
+   if((key==='hideAt'||key==='showAt')&&n.format!=='pair')continue;
+   dates[key]=field(schedule,key,n.schedule?.[key]??'',type);
+  }
+  schedule.append(el('small','空欄は自動処理なし'));fields.append(schedule);
+ }
+ editContext={p,n,initial,inputs,flags,dates};$('editError').textContent='';openEditor('edit');
+}
+$('cancelEdit').onclick=()=>closeEditor();
+$('editForm').onsubmit=async e=>{
+ e.preventDefault();const ctx=editContext;if(!ctx||busy||pending)return;
+ try{
+  const {p,n,initial,inputs,flags,dates}=ctx,content={},values={};
+  if(snapshot!==p)throw Error('一覧が更新されました。開き直してください。');
+  for(const key of ['title','announcedAt','url'])if(!inputs[key].disabled&&inputs[key].value!==initial[key])content[key]=inputs[key].value;
+  const persons=normalizePersonInput(n.box,inputs.persons.value);
+  if(JSON.stringify(persons)!==JSON.stringify(initial.persons))content.persons=persons;
+  for(const [k,v] of Object.entries(flags))if(!v.disabled&&(v.checked?'ON':'OFF')!==(k==='FRONT'?n.front:n.boxTop))values[k]=v.checked?'ON':'OFF';
+  let schedule;
+  const dateValues=Object.fromEntries(Object.entries(dates).map(([k,v])=>[k,fullScheduleDate(v.value)]));
+  if(Object.entries(dateValues).some(([k,v])=>v!==(n.schedule?.[k]??'')))schedule=dateValues;
+  if(values.BOXTOP&&schedule===undefined&&!n.protectedNotice&&(n.schedule?.hideAt||n.schedule?.showAt))schedule={postedAt:n.schedule?.postedAt??'',deleteAt:n.schedule?.deleteAt??''};
+  const changes=Object.keys(content).length?content:undefined;
+  if(!Object.keys(values).length&&schedule===undefined&&!changes){closeEditor();return;}
+  const plan=previewFlags(p,n.id,values,schedule,changes);
+  changeBack='edit';showPlan(plan,{kind:'edit',target:await fingerprint(p,n),flags:values,label:displayWikiText(n.title),...(schedule===undefined?{}:{schedule}),...(changes?{content:changes}:{})});
+ }catch(e){$('editError').textContent=e.message;}
+};
 const errors={upstream_redirect:'Wiki APIが別のURLへの転送を要求しました。安全のため停止しました。',not_configured:'Wiki API未設定：サーバーの .env に WIKI_PASSWORD を設定し、再起動してください。',invalid_configuration:'Wiki API接続先が不正です。',auth_failed:'Wiki認証に失敗しました。APIパスワードを確認してください。',access_denied:'Wiki APIのアクセス権限を確認してください。',rate_limited:'Wiki APIのレート制限中です。時間をおいて再取得してください。',page_not_found:'マスターページが見つかりません。',timeout:'Wiki APIがタイムアウトしました。',network_error:'Wiki APIへの接続に失敗しました。',invalid_response:'Wiki APIの応答形式が不正です。'};
 async function loadWiki(){
   const version=++loadVersion;
@@ -98,8 +135,8 @@ const dialog=$('editorDialog');
 function tab(next){view=next;$('list').hidden=next!=='list';$('history').hidden=next!=='history';$('listTab').classList.toggle('active',next==='list');$('historyTab').classList.toggle('active',next==='history');$('sourceStatus').hidden=next!=='list';$('message').hidden=next!=='list';if(next==='history')refreshHistory();}
 function openEditor(next){
   editorView=next;
-  $('draft').hidden=next!=='draft';$('changePanel').hidden=next!=='change';$('receipt').hidden=next!=='receipt';
-  $('dialogTitle').textContent=next==='draft'?'新規登録':next==='change'?'変更内容の確認':'登録・変更の受付';
+  $('draft').hidden=next!=='draft';$('editFormPane').hidden=next!=='edit';$('changePanel').hidden=next!=='change';$('receipt').hidden=next!=='receipt';
+  $('dialogTitle').textContent=next==='draft'?'新規登録':next==='edit'?'お知らせを編集':next==='change'?'確認':'受付';
   $('closeEditor').disabled=busy||!!pending;
   if(!dialog.open)dialog.showModal();dialog.scrollTop=0;
 }
@@ -205,7 +242,7 @@ async function refreshHistory(){
   try{const res=await fetch('/api/operations',{cache:'no-store'});if(!res.ok)return;
     const entries=await res.json();if(!Array.isArray(entries))return;historyEntries=entries;
     const active=entries.filter(x=>['accepted','dispatching','queued','running'].includes(x.state)).length;$('historyPending').hidden=!active;$('historyPending').textContent=String(active);
-    $('historyRows').replaceChildren(...entries.map(item=>{const tr=el('tr'),state=el('td'),pill=el('span',historyLabel(item));pill.className='tableState '+item.state;state.append(pill);tr.append(el('td',displayWikiText(item.title)),el('td',({create:'新規登録',edit:'掲載先変更',delete:'削除'})[item.kind]??item.kind),state,el('td',new Date(item.updatedAt).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})));return tr;}));
+    $('historyRows').replaceChildren(...entries.map(item=>{const tr=el('tr'),state=el('td'),pill=el('span',historyLabel(item));pill.className='tableState '+item.state;state.append(pill);tr.append(el('td',displayWikiText(item.title)),el('td',({create:'新規登録',edit:'編集',delete:'削除'})[item.kind]??item.kind),state,el('td',new Date(item.updatedAt).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})));return tr;}));
     $('historyMessage').textContent=entries.length?'':'操作履歴はまだありません。';
     const current=entries.find(x=>x.operationId===receiptId);if(current&&dialog.open&&editorView==='receipt'&&receiptComplete&&!busy){$('receiptTitle').textContent=historyLabel(current);$('receiptMessage').textContent=current.state==='validated'?'検証が完了しました。Wikiは変更していません。':'受付済みです。このページは閉じて大丈夫です。';}
   }catch{$('historyMessage').textContent='履歴の取得に失敗しました。';}finally{historyBusy=false;}
@@ -215,7 +252,7 @@ setInterval(()=>{if(!document.hidden&&capabilities.submissions&&(view==='history
 $('reloadHistory').onclick=refreshHistory;
 async function initSubmission(){
   try{const res=await fetch('/api/capabilities');if(res.ok)capabilities=await res.json();}catch{}
-  $('modeLabel').textContent=capabilities.submissions?(capabilities.dryRun?'検証モード / Wiki未反映':'登録受付可能'):'読み取り・プレビュー';
+  $('modeLabel').textContent=capabilities.submissions?(capabilities.dryRun?'検証モード':''):'閲覧のみ';
   formSubmit.textContent=capabilities.submissions?'登録する':'登録内容を確認';
   if(capabilities.submissions){
     await refreshHistory();

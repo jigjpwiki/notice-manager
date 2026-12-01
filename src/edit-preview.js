@@ -1,10 +1,11 @@
 // Pure snapshot-based previews. Not a writer. Never normalize unrelated bytes.
 import {parseMaster} from './parser.js';
 import {generateNotice} from './templates.js';
+import {patchContent,normalizeContent} from './content-edit.js';
 import {SCHEDULE_TAGS,normalizeSchedule,scheduleTokens,hasTopSchedule} from './notice-schedule.js';
-function select(parsed,id){
+function select(parsed,id,allowProtected=false){
   const n=parsed.notices.find(x=>x.id===id);
-  if(!n||n.issues.length||n.protectedNotice)throw Error('このお知らせは構造または保護対象の確認が必要です。');
+  if(!n||n.issues.length||n.protectedNotice&&!allowProtected)throw Error('このお知らせは構造または保護対象の確認が必要です。');
   const parts=n.sections.map(i=>parsed.sections[i]);
   if(parts.some(s=>parsed.source.slice(s.start,s.end)!==s.raw))throw Error('元ソースが一致しません。');
   return {n,parts};
@@ -22,16 +23,18 @@ export function previewDelete(parsed,id){
   // The selected source is shown in full. Adjacent comments and separators are not touched.
   return finish(parsed,parts.map(s=>({start:s.start,end:s.end,before:s.raw,after:''})),'delete');
 }
-export function previewFlags(parsed,id,flags={},schedule=undefined){
-  const {n,parts}=select(parsed,id);
+export function previewFlags(parsed,id,flags={},schedule=undefined,content=undefined){
+  const {n,parts}=select(parsed,id,true);
   const pairs=Object.entries(flags);
-  if((!pairs.length&&schedule===undefined)||pairs.some(([k,v])=>!['FRONT','BOXTOP'].includes(k)||!['ON','OFF'].includes(v)))throw Error('掲載先の指定が不正です。');
+  if((!pairs.length&&schedule===undefined&&content===undefined)||pairs.some(([k,v])=>!['FRONT','BOXTOP'].includes(k)||!['ON','OFF'].includes(v)))throw Error('掲載先の指定が不正です。');
   if(n.format==='open-only'&&pairs.some(([,v])=>v==='ON'))throw Error('個人専用形式を他の掲載先に変更するには形式確認が必要です。');
   const dates=schedule===undefined?undefined:normalizeSchedule(schedule);
+  if(n.protectedNotice&&(dates?.hideAt||dates?.showAt||dates?.deleteAt))throw Error('保護対象には自動掲載予定を設定できません。');
+  const changes=content===undefined?undefined:normalizeContent(content);
   if(hasTopSchedule(dates)&&(n.format!=='pair'||!['ON','OFF'].includes(n.boxTop)))throw Error('この形式では箱トップの自動予定を設定できません。');
   const patches=parts.map(s=>{
     let first=true;
-    const after=s.raw.replace(/^[^\r\n]*/,line=>{
+    let after=s.raw.replace(/^[^\r\n]*/,line=>{
       return line.replace(/&null\{([^{}]*)\};/,(_,body)=>{
         for(const [k,v] of pairs){
           const pattern=new RegExp('(^|\\s)'+k+':(?:ON|OFF)(?=\\s|$)','g');
@@ -45,11 +48,13 @@ export function previewFlags(parsed,id,flags={},schedule=undefined){
         return '&null{'+body+'};';
       });
     });
+    if(changes)after=patchContent(parsed,n,s,after,changes);
     return {start:s.start,end:s.end,before:s.raw,after};
   });
   const plan=finish(parsed,patches,'edit');
   const result=parseMaster(plan.after);
-  if(result.notices.length!==parsed.notices.length||result.notices.find(x=>x.id===n.id)?.issues.length!==0)throw Error('変更後の構造が一致しません。');
+  const updated=result.notices.find(x=>x.id===n.id);
+  if(result.notices.length!==parsed.notices.length||!updated||updated.issues.length||n.protectedNotice&&!updated.protectedNotice)throw Error('変更後の構造が一致しません。');
   return plan;
 }
 export function previewCreate(parsed,draft){

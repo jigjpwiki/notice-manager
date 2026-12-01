@@ -1,6 +1,7 @@
 import {parseMaster} from './parser.js';
 import {generateNotice} from './templates.js';
 import {normalizeSchedule} from './notice-schedule.js';
+import {normalizeContent} from './content-edit.js';
 import {previewCreate,previewFlags,previewDelete} from './edit-preview.js';
 export const validId=id=>typeof id==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id);
 export async function hash(value){const buf=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value));return [...new Uint8Array(buf)].map(b=>b.toString(16).padStart(2,'0')).join('');}
@@ -19,8 +20,8 @@ export function normalizeOperation(input){
   if(!hex(input.target))throw Error('invalid-target');
   if(kind==='delete')return {operationId,kind,target:input.target};
   const flags=input.flags??{};
-  if(typeof flags!=='object'||Array.isArray(flags)||(!Object.keys(flags).length&&input.schedule===undefined)||Object.entries(flags).some(([k,v])=>!['FRONT','BOXTOP'].includes(k)||!['ON','OFF'].includes(v)))throw Error('invalid-flags');
-  return {operationId,kind,target:input.target,flags:Object.fromEntries(Object.entries(flags).sort()),...(input.schedule===undefined?{}:{schedule:normalizeSchedule(input.schedule)})};
+  if(typeof flags!=='object'||Array.isArray(flags)||(!Object.keys(flags).length&&input.schedule===undefined&&input.content===undefined)||Object.entries(flags).some(([k,v])=>!['FRONT','BOXTOP'].includes(k)||!['ON','OFF'].includes(v)))throw Error('invalid-flags');
+  return {operationId,kind,target:input.target,flags:Object.fromEntries(Object.entries(flags).sort()),...(input.content===undefined?{}:{content:normalizeContent(input.content)}),...(typeof input.label==='string'?{label:input.label.slice(0,180)}:{}),...(input.schedule===undefined?{}:{schedule:normalizeSchedule(input.schedule)})};
 }
 export async function planOperation(source,input){
   const parsed=parseMaster(source);
@@ -31,7 +32,7 @@ export async function planOperation(source,input){
     const matches=[];
     for(const n of parsed.notices)if(await fingerprint(parsed,n)===input.target)matches.push(n);
     if(matches.length!==1)throw Error('target-conflict');
-    plan=input.kind==='delete'?previewDelete(parsed,matches[0].id):previewFlags(parsed,matches[0].id,input.flags,input.schedule);
+    plan=input.kind==='delete'?previewDelete(parsed,matches[0].id):previewFlags(parsed,matches[0].id,input.flags,input.schedule,input.content);
   }
   const after=parseMaster(plan.after),delta=input.kind==='create'?1:input.kind==='delete'?-1:0;
   if(after.notices.length!==parsed.notices.length+delta||after.unknown.length!==parsed.unknown.length)throw Error('plan-structure-review');
