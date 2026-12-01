@@ -35,5 +35,5 @@ export function generateNotice(draft){
   const tags=['TYPE:'+type,'BOX:'+box,...persons.map(x=>'PERSON:'+x),'FRONT:'+(draft.front?'ON':'OFF'),'BOXTOP:'+(draft.boxTop?'ON':'OFF')].join(' ');
   const category=names[box]+labels[type];
   const switches=draft.front||draft.boxTop?['OPEN','CLOSE']:['OPEN'];
-  return switches.map(sw=>'*'+category+' &null{'+tags+' SWITCH:'+sw++(scheduleTokens(schedule).length?' '+scheduleTokens(schedule).join(' '):'')+'};\n#fold('+headline+','+sw.toLowerCase()+'){{\n'+headline+'\n#twitter_tweet('+tweetId+')\n}}').join('\n\n')+'\n';
+  return switches.map(sw=>'*'+category+' &null{'+tags+' SWITCH:'+sw+(scheduleTokens(schedule).length?' '+scheduleTokens(schedule).join(' '):'')+'};\n#fold('+headline+','+sw.toLowerCase()+'){{\n'+headline+'\n#twitter_tweet('+tweetId+')\n}}').join('\n\n')+'\n';
 }
