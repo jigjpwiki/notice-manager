@@ -1,0 +1,40 @@
+name: One-time notice reference audit
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/reference-audit.yml']
+permissions:
+  contents: read
+concurrency:
+  group: notice-wiki-read
+  cancel-in-progress: false
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      WIKI_PASSWORD: ${{ secrets.WIKI_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          node --input-type=module <<'NODE'
+          import {createWikiReader} from './src/wiki.js';
+          import {parseMaster} from './src/parser.js';
+          import {personNames,ROSTER} from './src/person-names.js';
+          const reader=createWikiReader({cacheMs:0});
+          const master=parseMaster((await reader.getMaster()).source);
+          console.log('MASTER '+JSON.stringify({notices:master.notices.length,unknown:master.unknown.length,legacy:master.notices.filter(n=>n.schedule.postedAt||n.schedule.topMode||n.schedule.eventStartAt).map(n=>({title:n.title,box:n.box,schedule:n.schedule,issues:n.issues})),persons:master.notices.flatMap(n=>personNames(n.box,n.persons))}));
+          const names=['FrontPage','FrontPage/重要なお知らせ','ProForma Nova','VTuber登龍門','パレデミア学園','パレデミアSolaris','Palette Project','jig.jp所属','パレデミアソラリス'];
+          for(const name of names){
+            try{const {source}=await reader.getPage(name);const lines=source.split(/\r?\n/).filter(l=>!/^\s*\/\//.test(l)&&(/#include(?:x)?\(/i.test(l)&&/お知らせ|マスター/i.test(l)));console.log('BOX '+JSON.stringify({name,lines}));}
+            catch(e){console.log('BOX '+JSON.stringify({name,error:e.code??'unknown'}));}
+          }
+          const active=[...new Set(master.notices.flatMap(n=>personNames(n.box,n.persons)))];
+          for(const name of active){
+            try{const {source}=await reader.getPage(name);const lines=source.split(/\r?\n/).filter(l=>!/^\s*\/\//.test(l)&&/#include(?:x)?\(/i.test(l)&&/お知らせ|マスター/i.test(l));console.log('PERSON '+JSON.stringify({name,lines}));}
+            catch(e){console.log('PERSON '+JSON.stringify({name,error:e.code??'unknown'}));}
+          }
+          NODE
