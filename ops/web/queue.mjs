@@ -68,10 +68,11 @@ export class NoticeQueue {
     const item=await this.next();if(!item)return;
     let ok=false,runId=null;
     try{
-      const res=await fetch('https://api.github.com/repos/jigjpwiki/notice-manager/actions/workflows/notice-operation.yml/dispatches',{method:'POST',headers:{Authorization:'Bearer '+this.env.GITHUB_TOKEN,Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28','User-Agent':'jigwiki-notice-manager','Content-Type':'application/json'},body:JSON.stringify({ref:'main',inputs:{operation_id:item.id},return_run_details:true}),redirect:'error',signal:AbortSignal.timeout(10000)});
+      const res=await fetch('https://api.github.com/repos/jigjpwiki/notice-manager/actions/workflows/notice-operation.yml/dispatches',{method:'POST',headers:{Authorization:'Bearer '+this.env.GITHUB_TOKEN,Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28','User-Agent':'jigwiki-notice-manager','Content-Type':'application/json'},body:JSON.stringify({ref:'main',inputs:{operation_id:item.id},return_run_details:true}),redirect:'manual',signal:AbortSignal.timeout(10000)});
       ok=res.ok;
+      if(!ok)console.warn('GitHub dispatch rejected',res.status);
       if(res.status===200){const data=await res.json();if(Number.isSafeInteger(data.workflow_run_id))runId=String(data.workflow_run_id);}
-    }catch{/* watchdog remains; no immediate retry */}
+    }catch{console.warn('GitHub dispatch network failure');/* watchdog remains; no immediate retry */}
     await this.lock(async()=>{
       const o=await this.get(item.id);
       if(!o||o.state!=='dispatching'||o.attempts!==item.attempt)return;

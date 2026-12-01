@@ -1,7 +1,7 @@
 import {syncAuthorized} from './auth.mjs';
 import {NoticeQueue} from './queue.mjs';
 import {normalizeOperation} from '../../src/operation.js';
-import {anonymousSession,newSession,sessionCookie,sessionOwner,rateIdentity,submissionsAvailable,verifyTurnstile} from './public-guard.mjs';
+import {anonymousSession,newSession,sessionCookie,sessionOwner,rateIdentity,submissionsAvailable,checkTurnstile} from './public-guard.mjs';
 export {NoticeQueue};
 const HOST='jigwiki-notice-manager.jigjpwiki.workers.dev';
 const headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; style-src 'self'; connect-src 'self' https://challenges.cloudflare.com; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"};
@@ -33,7 +33,8 @@ export default {async fetch(req,env){
       const ip=req.headers.get('CF-Connecting-IP');
       if(!ip)return json({error:'request-unavailable'},503);
       const owner=await sessionOwner(session),rateKey=await rateIdentity(ip,env.SYNC_TOKEN);
-      if(!await verifyTurnstile({token:body.challengeToken,secret:env.TURNSTILE_SECRET_KEY,hostname:HOST,ip}))return json({error:'bot-check-failed'},400);
+      const check=await checkTurnstile({token:body.challengeToken,secret:env.TURNSTILE_SECRET_KEY,hostname:HOST,ip});
+      if(!check.ok){console.warn('Turnstile verification failed',check.reason);return json({error:'bot-check-failed',detail:check.reason},400);}
       return stub.fetch('https://queue/operations',{method:'POST',headers:{'X-Editor':owner,'X-Rate-Key':rateKey,'Content-Type':'application/json'},body:JSON.stringify(input)});
     }
     if((path==='/api/operations'||path.startsWith('/api/operations/'))&&req.method==='GET'){

@@ -18,13 +18,21 @@ export async function rateIdentity(ip,secret,now=Date.now()){
   return hash('notice-rate:'+new Date(now).toISOString().slice(0,10)+':'+secret+':'+ip);
 }
 export function submissionsAvailable(env){return env.SUBMISSIONS_ENABLED==='true'&&!!env.WIKI_PASSWORD&&!!env.GITHUB_TOKEN&&typeof env.SYNC_TOKEN==='string'&&env.SYNC_TOKEN.length>=32&&!!env.TURNSTILE_SITE_KEY&&!!env.TURNSTILE_SECRET_KEY;}
-export async function verifyTurnstile({token,secret,hostname,ip,fetchImpl=(...args)=>globalThis.fetch(...args)}){
-  if(typeof token!=='string'||!token||token.length>2048||typeof secret!=='string'||!secret)return false;
+const knownCodes=new Set(['missing-input-secret','invalid-input-secret','missing-input-response','invalid-input-response','bad-request','timeout-or-duplicate','internal-error']);
+export async function checkTurnstile({token,secret,hostname,ip,fetchImpl=(...args)=>globalThis.fetch(...args)}){
+  const fail=reason=>({ok:false,reason});
+  if(typeof token!=='string'||!token||token.length>2048)return fail('invalid-token');
+  if(typeof secret!=='string'||!secret)return fail('missing-secret');
   try{
     const body=new URLSearchParams({secret,response:token});if(ip)body.set('remoteip',ip);
-    const res=await fetchImpl('https://challenges.cloudflare.com/turnstile/v0/siteverify',{method:'POST',body,redirect:'error',signal:AbortSignal.timeout(10000)});
-    if(!res.ok)return false;
-    const data=await res.json();
-    return data.success===true&&data.hostname===hostname&&data.action==='notice_submit';
-  }catch{return false;}
+    const res=await fetchImpl('https://challenges.cloudflare.com/turnstile/v0/siteverify',{method:'POST',body,redirect:'manual',signal:AbortSignal.timeout(10000)});
+    if(res.status>=300&&res.status<400)return fail('upstream-redirect');
+    if(!res.ok)return fail('upstream-http-'+res.status);
+    let data;try{data=await res.json();}catch{return fail('invalid-response');}
+    if(data?.success!==true)return fail(Array.isArray(data?.['error-codes'])?data['error-codes'].find(x=>knownCodes.has(x))??'verification-rejected':'verification-rejected');
+    if(data.hostname!==hostname)return fail('hostname-mismatch');
+    if(data.action!=='notice_submit')return fail('action-mismatch');
+    return {ok:true};
+  }catch(e){return fail(['TimeoutError','AbortError'].includes(e?.name)?'verification-timeout':'verification-network-error');}
 }
+export async function verifyTurnstile(args){return (await checkTurnstile(args)).ok;}
