@@ -11,7 +11,7 @@ export function independentPersonReference(source){
 }
 export async function safePersonReferences(n,reader){
  for(const name of personNames(n.box,n.persons)){
-  try{if(!independentPersonReference((await reader.getPage(name)).source))return false;}catch{return false;}
+  try{if(!independentPersonReference((await reader.getPage(n.box==='PP'?'Palette Project/'+name:name)).source))return false;}catch{return false;}
  }
  return true;
 }

@@ -15,3 +15,10 @@ test('daily visibility holds on BOXTOP-dependent individual reference, otherwise
  assert.equal(await confirmDaily(source,plan.operations[0],unsafe,now),false);
  assert.equal(await confirmDaily(source.replaceAll('テスト','変更'),plan.operations[0],reader,now),false);
 });
+
+test('Palette Project individual reference uses the actual nested Wiki page',async()=>{
+ const p=generateNotice({title:'テスト',box:'PP',type:'NEWS',persons:['夏渚まはろ'],front:true,boxTop:true,url:'https://x.com/example/status/999999999998',announcedAt:'2026-12-01'});
+ const paths=[],reader={getPage:async path=>{paths.push(path);return {source:safe.replace('愛乃宮ゆめ','夏渚まはろ')};}};
+ const plan=await dailyPlan(p,{reader,now:jst('2026-12-10')});
+ assert.equal(plan.counts.hide,1);assert.deepEqual(paths,['Palette Project/夏渚まはろ']);
+});
