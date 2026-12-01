@@ -12,7 +12,7 @@ jobs:
   check:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -22,3 +22,7 @@ jobs:
         env:
           WIKI_API_BASE_URL: https://api.wikiwiki.jp/jigjp
           WIKI_PASSWORD: ${{ secrets.WIKI_PASSWORD }}
+          WIKI_WRITE_ENABLED: ${{ vars.WIKI_WRITE_ENABLED || 'false' }}
+          DAILY_WRITE_ENABLED: ${{ vars.DAILY_WRITE_ENABLED || 'false' }}
+          NOTICE_MANAGER_URL: ${{ vars.NOTICE_MANAGER_URL }}
+          NOTICE_SYNC_TOKEN: ${{ secrets.NOTICE_SYNC_TOKEN }}

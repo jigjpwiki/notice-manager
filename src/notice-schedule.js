@@ -1,6 +1,6 @@
 // Explicit, optional lifecycle metadata. Never infer authorization from countdowns.
 import {jst} from './policy.js';
-export const SCHEDULE_TAGS={postedAt:'POSTDATE',hideAt:'TOPHIDE',showAt:'TOPSHOW',deleteAt:'DELETEAT',topMode:'TOPMODE'};
+export const SCHEDULE_TAGS={postedAt:'POSTDATE',hideAt:'TOPHIDE',showAt:'TOPSHOW',deleteAt:'DELETEAT',topMode:'TOPMODE',eventStartAt:'EVENTSTART'};
 const date=/^\d{4}-\d{2}-\d{2}$/;
 const datetime=/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/;
 export function normalizeSchedule(value={}){
@@ -40,12 +40,13 @@ export function effectiveTopSchedule(n){
  if(announced===null)return {mode:'WEEKLY',uncertain:true,...s};
  // Countdown is a display-window candidate only; not deletion authorization.
  // For events, don't assume a countdown/DELETEAT is the event start.
- const deadline=n.type==='GOODSLIMIT'?uniqueDate(n.deadlineCandidates,true):null;
+ const deadline=n.type==='GOODSLIMIT'?uniqueDate(n.deadlineCandidates,true):s.eventStartAt?jst(s.eventStartAt):null;
  const event=['EVENT','SCHOOL','COLAB'].includes(n.type);
- if(event||n.type==='GOODSLIMIT'&&deadline===null)return {mode:'WEEKLY',uncertain:true,...s};
+ if((event||n.type==='GOODSLIMIT')&&deadline===null)return {mode:'WEEKLY',uncertain:true,...s};
  const hide=announced+7*DAY,show=deadline===null?null:deadline-7*DAY;
  // If windows overlap, or the first display window already reaches expiry, keep ON.
  if(deadline!==null&&(show<=hide))return {mode:'WEEKLY',overlap:true,...s};
+ if(deadline!==null&&deadline<announced)return {mode:'WEEKLY',uncertain:true,...s};
  if(s.deleteAt&&jst(s.deleteAt)<=hide)return {mode:'WEEKLY',overlap:true,...s};
  return {mode:'WEEKLY',...s,hideAt:stamp(hide),...(show===null?{}:{showAt:stamp(show)})};
 }

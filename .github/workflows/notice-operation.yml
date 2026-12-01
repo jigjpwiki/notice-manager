@@ -28,3 +28,4 @@ jobs:
           NOTICE_SYNC_TOKEN: ${{ secrets.NOTICE_SYNC_TOKEN }}
           WIKI_PASSWORD: ${{ secrets.WIKI_PASSWORD }}
           WIKI_WRITE_ENABLED: ${{ vars.WIKI_WRITE_ENABLED || 'false' }}
+          DAILY_WRITE_ENABLED: ${{ vars.DAILY_WRITE_ENABLED || 'false' }}

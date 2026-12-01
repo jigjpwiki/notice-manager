@@ -1,3 +1,5 @@
+import {confirmDaily} from './daily-plan.js';
+import {createWikiReader} from './wiki.js';
 import {validId} from './operation.js';
 import {createWikiWriter} from './wiki-writer.js';
 import {executeOperation} from './execute-operation.js';
@@ -13,7 +15,11 @@ try{
   const claim=await call('claim');
   if(!claim.claimed)console.log(JSON.stringify({claimed:false}));
   else{
-    const result=await executeOperation({input:claim.input,wiki:createWikiWriter(),dryRun:claim.dryRun!==false||process.env.WIKI_WRITE_ENABLED!=='true',prepare:async journal=>{if(!(await call('prepare',{journal})).prepared)throw Error('prepare-failed');}});
+    const wiki=createWikiWriter(),automatic=claim.automatic===true;
+    const reader=createWikiReader({cacheMs:0});
+    let allowed=true;
+    if(automatic){try{allowed=await confirmDaily((await wiki.getMaster()).source,claim.input,reader);}catch{allowed=false;}}
+    const result=!allowed?{state:'conflict',reason:'daily-rule-changed'}:await executeOperation({input:claim.input,wiki,dryRun:claim.dryRun!==false||process.env.WIKI_WRITE_ENABLED!=='true'||(automatic&&process.env.DAILY_WRITE_ENABLED!=='true'),prepare:async journal=>{if(!(await call('prepare',{journal})).prepared)throw Error('prepare-failed');}});
     const finished=await call('finish',result);
     console.log(JSON.stringify({claimed:true,state:finished.state,reason:result.reason}));
     if(!['validated','verified'].includes(finished.state))process.exitCode=1;

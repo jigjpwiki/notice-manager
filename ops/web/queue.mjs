@@ -39,6 +39,25 @@ export class NoticeQueue {
       return response(publicRecord(record),202);
     });
   }
+  async enqueueDaily(body){
+    if(this.env.DAILY_WRITE_ENABLED!=='true'||this.env.WIKI_WRITE_ENABLED!=='true'||this.env.SUBMISSIONS_ENABLED!=='true'||!this.env.GITHUB_TOKEN||!this.env.SYNC_TOKEN)return response({error:'daily-disabled'},503);
+    if(!Array.isArray(body.operations)||body.operations.length>20)return response({error:'invalid-batch'},400);
+    const inputs=body.operations.map(normalizeOperation);
+    if(inputs.some(x=>x.kind==='create'||(x.kind==='edit'&&(Object.keys(x.flags).length!==1||!Object.hasOwn(x.flags,'BOXTOP')||x.content))))return response({error:'invalid-batch'},400);
+    return this.lock(async()=>{
+      if(await this.s.get('blocked'))return response({error:'queue-blocked'},503);
+      const pending=await this.s.get('pending')??[],records={};let added=0;
+      for(const input of inputs){
+        if(await this.get(input.operationId)||Object.hasOwn(records,'op:'+input.operationId))continue;
+        if(pending.length>=MAX_PENDING)break;
+        const digest=await hash(JSON.stringify(input));
+        records['op:'+input.operationId]={operationId:input.operationId,input,owner:'internal-daily',automatic:true,digest,state:'accepted',createdAt:Date.now(),updatedAt:Date.now(),attempts:0,dryRun:false};
+        pending.push(input.operationId);added++;
+      }
+      if(added){await this.wake();await this.s.put({...records,pending});}
+      return response({accepted:added},202);
+    });
+  }
   async list(owner){const rows=await this.s.list({prefix:'op:'});return response([...rows.values()].filter(o=>o.owner===owner).sort((a,b)=>b.createdAt-a.createdAt).slice(0,100).map(publicRecord));}
   async next(){
     return this.lock(async()=>{
@@ -91,11 +110,11 @@ export class NoticeQueue {
         if(pending[0]!==o.operationId||!['dispatching','queued'].includes(o.state)||await this.s.get('blocked'))return response({claimed:false});
         await this.wake(12*MIN);
         o.state='running';o.runId=body.runId;o.deadline=Date.now()+12*MIN;await this.save(o);
-        return response({claimed:true,input:o.input,dryRun:o.dryRun||this.env.WIKI_WRITE_ENABLED!=='true'});
+        return response({claimed:true,input:o.input,automatic:o.automatic===true,dryRun:o.dryRun||this.env.WIKI_WRITE_ENABLED!=='true'||(o.automatic&&this.env.DAILY_WRITE_ENABLED!=='true')});
       }
       if(o.state!=='running'||o.runId!==body.runId)return response({error:'not-claimed'},409);
       if(path==='/prepare'){
-        if(o.dryRun||this.env.WIKI_WRITE_ENABLED!=='true'||o.journal)return response({error:'write-disabled-or-prepared'},409);
+        if(o.dryRun||this.env.WIKI_WRITE_ENABLED!=='true'||(o.automatic&&this.env.DAILY_WRITE_ENABLED!=='true')||o.journal)return response({error:'write-disabled-or-prepared'},409);
         const j=body.journal;
         if(!j||!['beforeHash','afterHash'].every(k=>typeof j[k]==='string'&&/^[0-9a-f]{64}$/.test(j[k]))||!Array.isArray(j.patches)||!j.patches.length||JSON.stringify(j).length>60000)return response({error:'invalid-journal'},400);
         o.journal=j;await this.save(o);return response({prepared:true});
@@ -125,6 +144,7 @@ export class NoticeQueue {
         const id=path.split('/').at(-1),o=validId(id)?await this.get(id):null;
         return o&&o.owner===owner?response(publicRecord(o)):response({error:'not-found'},404);
       }
+      if(path==='/schedule'&&req.method==='POST')return this.enqueueDaily(await req.json());
       if(['/claim','/prepare','/finish'].includes(path)&&req.method==='POST')return this.internal(path,await req.json());
       return response({error:'not-found'},404);
     }catch{return response({error:'request-failed'},503);}

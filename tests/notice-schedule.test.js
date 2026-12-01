@@ -85,3 +85,9 @@ test('legacy ON adopts weekly with persisted mode; ambiguous OFF is untouched; e
  assert.equal(evaluateSchedule({...legacy,boxTop:'OFF'},jst('2026-12-20')).action,'keep');
  assert.equal(evaluateSchedule({...legacy,type:'EVENT'},jst('2026-12-20')).action,'hold');
 });
+
+test('confirmed event start enables standard weekly redisplay',()=>{
+ const n=parseMaster(generateNotice({...draft,type:'EVENT',schedule:{eventStartAt:'2026-12-24T20:00:00'}})).notices[0];
+ assert.equal(evaluateSchedule(n,jst('2026-12-09')).desiredBoxTop,'OFF');
+ assert.equal(evaluateSchedule({...n,boxTop:'OFF'},jst('2026-12-18')).desiredBoxTop,'ON');
+});

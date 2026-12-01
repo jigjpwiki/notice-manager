@@ -45,14 +45,14 @@ function showPlan(plan,operation=null){
 }
 $('closeChange').onclick=()=>{if(changeOperation?.kind==='edit')openEditor('edit');else if(changeOperation)closeEditor();else openEditor('draft');};
 let editContext=null;
-const labels={title:'タイトル',persons:'対象ライバー',announcedAt:'告知日',deadlineAt:'販売終了日時',url:'Xの投稿URL',postedAt:'掲載日',hideAt:'箱トップ 非表示日時',showAt:'箱トップ 再表示日時',deleteAt:'削除日時'};
+const labels={title:'タイトル',persons:'対象ライバー',announcedAt:'告知日',deadlineAt:'販売終了日時',eventStartAt:'開催日時',url:'Xの投稿URL',postedAt:'掲載日',hideAt:'箱トップ 非表示日時',showAt:'箱トップ 再表示日時',deleteAt:'削除日時'};
 function detail(n){
  selected=n.id;$('detailPane').hidden=false;
  for(const row of $('rows').children)row.classList.toggle('selected',row.dataset.id===n.id);
  const panel=$('detail'),schedule=n.schedule??{},top=effectiveTopSchedule(n);
  panel.replaceChildren(el('h3',displayWikiText(n.title)));
  const dl=el('dl');dl.className='metadata';
- for(const [label,value] of [['所属',BOXES[n.box]??'—'],['分類',displayWikiText(n.category)],['ライバー',personNames(n.box,n.persons).join('、')||'—'],['告知日',n.announcedCandidates.join(' / ')||'—'],['掲載日',schedule.postedAt||'—'],['期限',n.deadlineCandidates.join(' / ')||'—'],['掲載先',[n.front==='ON'?'Wikiトップ':'',n.boxTop==='ON'?'箱トップ':'',n.persons.length?'個人ページ':''].filter(Boolean).join('、')||'—'],['状態',candidateLabel(n)],['箱トップ運用',({WEEKLY:'標準',CONTINUOUS:'継続・手動',MANUAL:'日時指定'})[top.mode]],['非表示',top.hideAt],['再表示',top.showAt],['削除予定',schedule.deleteAt]]){
+ for(const [label,value] of [['所属',BOXES[n.box]??'—'],['分類',displayWikiText(n.category)],['ライバー',personNames(n.box,n.persons).join('、')||'—'],['告知日',n.announcedCandidates.join(' / ')||'—'],['掲載日',schedule.postedAt||'—'],['期限',n.deadlineCandidates.join(' / ')||'—'],['掲載先',[n.front==='ON'?'Wikiトップ':'',n.boxTop==='ON'?'箱トップ':'',n.persons.length?'個人ページ':''].filter(Boolean).join('、')||'—'],['状態',candidateLabel(n)],['箱トップ運用',({WEEKLY:'標準',CONTINUOUS:'継続・手動',MANUAL:'日時指定'})[top.mode]],['開催日時',schedule.eventStartAt],['非表示',top.hideAt],['再表示',top.showAt],['削除予定',schedule.deleteAt]]){
   if(value===undefined)continue;dl.append(el('dt',label),el('dd',typeof value==='string'&&/^\d{4}-\d{2}-\d{2}T/.test(value)?value.replace('T',' '):String(value)));
  }
  panel.append(dl);
@@ -91,11 +91,11 @@ function startEdit(n){
   const modeRow=el('label','箱トップの運用'),mode=el('select');
   for(const [v,label] of [['WEEKLY','標準（7日ルール）'],['CONTINUOUS','継続表示・手動管理'],['MANUAL','日時を指定']]){const o=el('option',label);o.value=v;mode.append(o);}
   mode.value=effectiveTopSchedule(n).mode;mode.disabled=n.format!=='pair';modeRow.append(mode);schedule.append(modeRow);dates.topMode=mode;
-  for(const [key,type] of [['postedAt','date'],['hideAt','datetime-local'],['showAt','datetime-local'],['deleteAt','datetime-local']]){
-   if((key==='hideAt'||key==='showAt')&&n.format!=='pair')continue;
+  for(const [key,type] of [['eventStartAt','datetime-local'],['postedAt','date'],['hideAt','datetime-local'],['showAt','datetime-local'],['deleteAt','datetime-local']]){
+   if((key==='hideAt'||key==='showAt')&&n.format!=='pair')continue;if(key==='eventStartAt'&&!['EVENT','SCHOOL','COLAB'].includes(n.type))continue;
    dates[key]=field(schedule,key,n.schedule?.[key]??'',type);
   }
-  const syncMode=()=>{for(const key of ['hideAt','showAt'])if(dates[key])dates[key].parentElement.hidden=mode.value!=='MANUAL';};mode.onchange=syncMode;syncMode();schedule.append(el('small','イベントは開催日時に合わせて日時指定。削除日時は任意。'));fields.append(schedule);
+  const syncMode=()=>{for(const key of ['hideAt','showAt'])if(dates[key])dates[key].parentElement.hidden=mode.value!=='MANUAL';};mode.onchange=syncMode;syncMode();schedule.append(el('small','削除日時は任意。'));fields.append(schedule);
  }
  editContext={p,n,initial,inputs,flags,dates};$('editError').textContent='';openEditor('edit');
 }
@@ -166,14 +166,14 @@ function syncPersonOptions(){
 $('draftBox').addEventListener('change',()=>{const field=$('personInput');if(field.value){field.value='';$('draftError').textContent='所属を変更したため、対象ライバーの選択をリセットしました。';}syncPersonOptions();});
 $('personInput').addEventListener('input',syncPersonOptions);
 function fullScheduleDate(value){return value.length===16?value+':00':value;}
-function syncDraftFields(){syncPersonOptions();const type=draftForm.elements.namedItem('type').value,limited=type==='GOODSLIMIT',mode=draftForm.elements.namedItem('topMode'),enabled=draftForm.elements.namedItem('boxTop').checked;if(!enabled||['GOODSNORMAL','FANBOX','SCHEDULEDSTREAMS'].includes(type))mode.value='CONTINUOUS';mode.disabled=!enabled;$('draftHideLabel').hidden=$('draftShowLabel').hidden=mode.value!=='MANUAL';$('saleEndLabel').hidden=!limited;draftForm.elements.namedItem('saleEndAt').required=limited;}
+function syncDraftFields(){syncPersonOptions();const type=draftForm.elements.namedItem('type').value,limited=type==='GOODSLIMIT',mode=draftForm.elements.namedItem('topMode'),enabled=draftForm.elements.namedItem('boxTop').checked;if(!enabled||['GOODSNORMAL','FANBOX','SCHEDULEDSTREAMS'].includes(type))mode.value='CONTINUOUS';mode.disabled=!enabled;$('eventStartLabel').hidden=!['EVENT','SCHOOL','COLAB'].includes(type);$('draftHideLabel').hidden=$('draftShowLabel').hidden=mode.value!=='MANUAL';$('saleEndLabel').hidden=!limited;draftForm.elements.namedItem('saleEndAt').required=limited;}
 draftForm.elements.namedItem('topMode').addEventListener('change',syncDraftFields);draftForm.elements.namedItem('boxTop').addEventListener('change',syncDraftFields);
 draftForm.elements.namedItem('type').addEventListener('change',syncDraftFields);syncDraftFields();
 $('draftForm').addEventListener('submit',e=>{
   e.preventDefault();$('draftError').textContent='';$('output').value='';
   const f=new FormData(e.target),get=k=>String(f.get(k)??'');
   let end=get('saleEndAt').replace('T',' ');if(end.length===16)end+=':00';
-  try{const draft={url:get('url'),title:get('title'),box:get('box'),type:get('type'),persons:normalizePersonInput(get('box'),get('persons')),front:f.has('front'),boxTop:f.has('boxTop'),announcedAt:get('announcedAt'),saleEndAt:end,schedule:{postedAt:get('postedAt'),topMode:get('topMode')||'CONTINUOUS',...(get('topMode')==='MANUAL'?{hideAt:fullScheduleDate(get('hideAt')),showAt:fullScheduleDate(get('showAt'))}:{}),deleteAt:fullScheduleDate(get('deleteAt'))}};
+  try{const draft={url:get('url'),title:get('title'),box:get('box'),type:get('type'),persons:normalizePersonInput(get('box'),get('persons')),front:f.has('front'),boxTop:f.has('boxTop'),announcedAt:get('announcedAt'),saleEndAt:end,schedule:{postedAt:get('postedAt'),topMode:get('topMode')||'CONTINUOUS',...(['EVENT','SCHOOL','COLAB'].includes(get('type'))?{eventStartAt:fullScheduleDate(get('eventStartAt'))}:{}),...(get('topMode')==='MANUAL'?{hideAt:fullScheduleDate(get('hideAt')),showAt:fullScheduleDate(get('showAt'))}:{}),deleteAt:fullScheduleDate(get('deleteAt'))}};
   if(snapshot){const plan=previewCreate(snapshot,draft);$('output').value=generateNotice(draft);if(capabilities.submissions&&liveSnapshot){submitOperation({kind:'create',draft});}else showPlan(plan);}
   else{$('output').value=generateNotice(draft);$('draftError').textContent='マスター未取得のため、重複・登録位置は未確認です。';}
   }catch(err){$('draftError').textContent=err.message;}

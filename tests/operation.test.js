@@ -26,3 +26,12 @@ test('accept persists record and alarm; same ID replay and owner isolation; one 
  assert.equal((await q.get(id)).state,'validated');assert.equal(await q.next(),null);
 });
 test('disabled queue never accepts new operation',async()=>{const s=storage(),q=new NoticeQueue({storage:s,blockConcurrencyWhile:fn=>fn()},{});assert.equal((await q.accept(input,'a','a'.repeat(64))).status,503);assert.equal(await s.get('pending'),undefined);});
+
+test('daily batch uses separate enable flags and refuses blocked queue',async()=>{
+ const s=storage(),env={SUBMISSIONS_ENABLED:'true',WIKI_WRITE_ENABLED:'true',DAILY_WRITE_ENABLED:'true',GITHUB_TOKEN:'fake',SYNC_TOKEN:'x'.repeat(32)},q=new NoticeQueue({storage:s,blockConcurrencyWhile:fn=>fn()},env);
+ const d={operationId:id,kind:'edit',target:'a'.repeat(64),flags:{BOXTOP:'OFF'}};
+ assert.equal((await q.enqueueDaily({operations:[d]})).status,202);
+ assert.equal((await (await q.enqueueDaily({operations:[d]})).json()).accepted,0);
+ await s.put('blocked','x');assert.equal((await q.enqueueDaily({operations:[d]})).status,503);
+ env.DAILY_WRITE_ENABLED='false';assert.equal((await q.enqueueDaily({operations:[d]})).status,503);
+});

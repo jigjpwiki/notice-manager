@@ -40,11 +40,11 @@ export function createWikiReader({env=process.env,fetchImpl=(...args)=>globalThi
     if(typeof data?.token!=='string'||!data.token)throw new WikiError('invalid_response');
     token=data.token;
   }
-  async function read(){
+  async function readPage(page){
     if(base!==BASE)throw new WikiError('invalid_configuration');
     if(typeof password!=='string'||!password.trim())throw new WikiError('not_configured');
     if(!token)await authenticate();
-    const get=()=>request('/page/'+encodeURIComponent(MASTER),{method:'GET',headers:{Authorization:'Bearer '+token,Accept:'application/json'}},'page');
+    const get=()=>request('/page/'+encodeURIComponent(page),{method:'GET',headers:{Authorization:'Bearer '+token,Accept:'application/json'}},'page');
     let data;
     try{data=await get();}
     catch(e){
@@ -53,11 +53,10 @@ export function createWikiReader({env=process.env,fetchImpl=(...args)=>globalThi
       token=null;await authenticate();data=await get();
     }
     if(typeof data?.source!=='string'||!data.source.trim()||new TextEncoder().encode(data.source).length>2_000_000)throw new WikiError('invalid_response');
-    const snapshot={page:MASTER,source:data.source,fetchedAt:new Date(clock()).toISOString()};
-    cached={snapshot,at:clock()};
-    return {...snapshot,cached:false};
+    return {page,source:data.source,fetchedAt:new Date(clock()).toISOString(),cached:false};
   }
-  return {async getMaster(){
+  async function read(){const snapshot=await readPage(MASTER);cached={snapshot,at:clock()};return snapshot;}
+  return {getPage:readPage,async getMaster(){
     if(inflight)return inflight;
     if(clock()<retryAt)throw new WikiError('rate_limited',429);
     if(cached&&clock()-cached.at<cacheMs)return {...cached.snapshot,cached:true};
