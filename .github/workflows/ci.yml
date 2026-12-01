@@ -17,13 +17,3 @@ jobs:
           node-version: '22'
       - run: npm test
       - run: npm run inspect -- tests/fixtures/demo.wiki
-      - name: Save code-only validation artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: notice-manager-local-validation
-          path: |
-            package.json
-            src/
-            apps/web/
-            tests/
-          retention-days: 1
