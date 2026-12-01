@@ -9,7 +9,7 @@ export class NoticeQueue {
   lock(fn){return this.ctx.blockConcurrencyWhile(fn);}
   async get(id){return this.s.get('op:'+id);}
   async save(o){o.updatedAt=Date.now();await this.s.put('op:'+o.operationId,o);}
-  async wake(ms=1000){const target=Date.now()+ms,current=await this.s.getAlarm();if(current===null||current>target)await this.s.setAlarm(target);}
+  async wake(ms=1000){const target=Date.now()+ms,current=await this.s.getAlarm();if(current===null||current<=Date.now()||current>target)await this.s.setAlarm(target);}
   async accept(body,owner){
     const input=normalizeOperation(body),digest=await hash(JSON.stringify(input));
     return this.lock(async()=>{
@@ -21,15 +21,16 @@ export class NoticeQueue {
       }
       const pending=await this.s.get('pending')??[];
       if(pending.length>=MAX_PENDING)return response({error:'queue-full'},429);
+      if(await this.s.get('blocked'))return response({error:'queue-blocked'},503);
       if(this.env.SUBMISSIONS_ENABLED!=='true'||!this.env.GITHUB_TOKEN||!this.env.SYNC_TOKEN||this.env.SYNC_TOKEN.length<32)return response({error:'submissions-disabled'},503);
       const record={operationId:input.operationId,input,owner,digest,state:'accepted',createdAt:Date.now(),updatedAt:Date.now(),attempts:0,dryRun:this.env.WIKI_WRITE_ENABLED!=='true'};
       // Set the persistent alarm before recording acceptance. If the subsequent save fails, no 202.
       await this.wake();
-      await this.s.put({'op:'+input.operationId:record,pending:[...pending,input.operationId]});
+      await this.s.put({['op:'+input.operationId]:record,pending:[...pending,input.operationId]});
       return response(publicRecord(record),202);
     });
   }
-  async list(owner){const rows=await this.s.list({prefix:'op:',limit:1000});return response([...rows.values()].filter(o=>o.owner===owner).sort((a,b)=>b.createdAt-a.createdAt).slice(0,100).map(publicRecord));}
+  async list(owner){const rows=await this.s.list({prefix:'op:'});return response([...rows.values()].filter(o=>o.owner===owner).sort((a,b)=>b.createdAt-a.createdAt).slice(0,100).map(publicRecord));}
   async next(){
     return this.lock(async()=>{
       const pending=await this.s.get('pending')??[];

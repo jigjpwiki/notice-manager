@@ -6,7 +6,7 @@ import {previewCreate,previewFlags,previewDelete} from '/src/edit-preview.js';
 import {submissionStatus} from '/src/submission-status.js';
 import {fingerprint} from '/src/operation.js';
 const $=id=>document.getElementById(id);
-let snapshot=null,selected=null,loadVersion=0,liveSnapshot=false,capabilities={submissions:false},pending=null,busy=false,changeOperation=null;
+let snapshot=null,selected=null,loadVersion=0,liveSnapshot=false,capabilities={submissions:false},pending=null,busy=false,changeOperation=null,receiptComplete=false;
 const el=(tag,text)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;return e;};
 for(const [k,v] of Object.entries(BOXES)){
   for(const id of ['boxFilter','draftBox']){const opt=el('option',v);opt.value=k;$(id).append(opt);}
@@ -97,18 +97,18 @@ $('copy').onclick=async()=>{if(!$('output').value)return;try{await navigator.cli
 
 const formSubmit=draftForm.querySelector('button[type=submit]');
 function showReceipt(result){
-  const s=submissionStatus(result);
+  const s=submissionStatus(result);receiptComplete=s.canLeave;
   $('receipt').hidden=false;$('receiptTitle').textContent=s.title;
   $('receiptMessage').textContent=s.message+(result.state==='validated'?'（検証モードのためWikiは更新していません）':'');
   $('receiptSpinner').hidden=!s.spinning;
   $('checkReceipt').hidden=s.spinning||s.canLeave||!pending;
   $('nextDraft').hidden=!s.canLeave;$('backList').hidden=!s.canLeave;
-  formSubmit.disabled=busy||!!pending;
-  $('confirmChange').disabled=busy||!!pending;
+  formSubmit.disabled=busy||!!pending||receiptComplete;
+  $('confirmChange').disabled=busy||!!pending||receiptComplete;
   return s;
 }
 async function submitOperation(operation){
-  if(busy||pending)return;
+  if(busy||pending||receiptComplete)return;
   pending={...operation,operationId:crypto.randomUUID()};
   try{localStorage.setItem('notice-pending-id',pending.operationId);}catch{}
   busy=true;showReceipt({state:'saving'});$('receipt').scrollIntoView({block:'start',behavior:'smooth'});
@@ -116,10 +116,10 @@ async function submitOperation(operation){
     const res=await fetch('/api/operations',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(pending),signal:AbortSignal.timeout(15000)});
     const result=await res.json();
     if(res.status===202&&result.durablyAccepted===true){pending=null;try{localStorage.removeItem('notice-pending-id');}catch{}showReceipt(result);await refreshHistory();}
-    else if([400,409,413,415,429,503].includes(res.status)&&['invalid-operation','idempotency-conflict','too-large','invalid-content-type','queue-full','submissions-disabled'].includes(result.error)){pending=null;try{localStorage.removeItem('notice-pending-id');}catch{}showReceipt({state:'rejected'});$('receiptMessage').textContent+=' '+result.error;}
+    else if([400,409,413,415,429,503].includes(res.status)&&['invalid-operation','idempotency-conflict','too-large','invalid-content-type','queue-full','submissions-disabled','queue-blocked'].includes(result.error)){pending=null;try{localStorage.removeItem('notice-pending-id');}catch{}showReceipt({state:'rejected'});$('receiptMessage').textContent+=' '+result.error;}
     else showReceipt({state:'acceptance_unknown'});
   }catch{showReceipt({state:'acceptance_unknown'});}
-  finally{busy=false;formSubmit.disabled=!!pending;$('confirmChange').disabled=!!pending;}
+  finally{busy=false;formSubmit.disabled=!!pending||receiptComplete;$('confirmChange').disabled=!!pending||receiptComplete;}
 }
 async function checkReceipt(){
   if(!pending||busy)return;
@@ -129,14 +129,15 @@ async function checkReceipt(){
     if(res.ok){const result=await res.json();if(result.durablyAccepted===true){pending=null;try{localStorage.removeItem('notice-pending-id');}catch{}showReceipt(result);await refreshHistory();return;}}
     // A same-ID resubmission is explicit; do not invent a new ID.
     if(res.status===404&&pending.kind){const reply=await fetch('/api/operations',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(pending)});if(reply.status===202){const result=await reply.json();if(result.durablyAccepted===true){pending=null;try{localStorage.removeItem('notice-pending-id');}catch{}showReceipt(result);await refreshHistory();return;}}}
-    if(res.status===404&&!pending.kind){$('receiptMessage').textContent='受付記録がありません。入力内容は再訪前のため保持されていません。時間をおいて確認してください。';}
     showReceipt({state:'acceptance_unknown'});
+    if(res.status===404&&!pending.kind){$('receiptMessage').textContent='受付記録がありません。入力内容は再訪前のため保持されていません。時間をおいて確認してください。';}
   }catch{showReceipt({state:'acceptance_unknown'});}
-  finally{busy=false;formSubmit.disabled=!!pending;$('confirmChange').disabled=!!pending;}
+  finally{busy=false;formSubmit.disabled=!!pending||receiptComplete;$('confirmChange').disabled=!!pending||receiptComplete;}
 }
 $('checkReceipt').onclick=checkReceipt;
-$('nextDraft').onclick=()=>{draftForm.reset();dateField.value=parts;syncDraftFields();$('output').value='';$('receipt').hidden=true;tab(true);};
-$('backList').onclick=()=>{$('receipt').hidden=true;tab(false);loadWiki();};
+function resetReceipt(){receiptComplete=false;formSubmit.disabled=false;$('confirmChange').disabled=false;$('receipt').hidden=true;$('changePanel').hidden=true;changeOperation=null;}
+$('nextDraft').onclick=()=>{resetReceipt();draftForm.reset();dateField.value=parts;syncDraftFields();$('output').value='';$('receipt').hidden=true;tab(true);};
+$('backList').onclick=()=>{resetReceipt();draftForm.reset();dateField.value=parts;syncDraftFields();$('output').value='';tab(false);loadWiki();};
 $('confirmChange').onclick=()=>{if(changeOperation)submitOperation(changeOperation);};
 window.addEventListener('beforeunload',e=>{if(pending){e.preventDefault();e.returnValue='';}});
 async function refreshHistory(){

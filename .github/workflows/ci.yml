@@ -17,3 +17,7 @@ jobs:
           node-version: '22'
       - run: npm test
       - run: npm run inspect -- tests/fixtures/demo.wiki
+
+      - run: npm run web:build
+      - run: node --check dist/app.js
+      - run: node --check ops/web/worker.mjs
