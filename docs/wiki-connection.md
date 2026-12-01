@@ -28,4 +28,11 @@ Node.js 22以上でリポジトリをcloneまたはpull。 .env.example を .env
 
 ## 未確定・次段階
 
-実接続は認証設定後に確認する。Wiki REST APIの仕様変更、接続制限、現行マスターの構造差、実画面の表示は実データで検証する。管理DB、期限確定UI、Cloudflare公開、認証、書込・削除処理は未実装。
+2026-12-01 13:59 JSTのGitHub Actionsによる実接続は成功済み（48セクション、33告知、要確認1、未知見出し0）。Wiki REST APIの仕様変更、接続制限、現行マスターの構造差、実画面の表示は実データで検証する。管理DB、期限確定UI、Cloudflare公開、認証、書込・削除処理は未実装。
+
+## 本番読取検証結果
+
+- [Actions run 46579662239](https://github.com/jigjpwiki/notice-manager/actions/runs/46579662239): success / connected:true。
+- 認証・マスター取得・解析に成功。秘密値・ページ原文はログに出力していない。
+- 書き込みなし。接続確認用Workflowは手動起動専用に戻した。
+- Cloudflareデプロイと管理画面の本番認証は未実装。
