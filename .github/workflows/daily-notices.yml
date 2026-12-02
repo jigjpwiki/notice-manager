@@ -1,7 +1,8 @@
 name: Daily notice check
 on:
   schedule:
-    - cron: '0 18 * * *'
+    # 00:15 JST, after end-of-day deadlines (23:59:59 JST).
+    - cron: '15 15 * * *'
   workflow_dispatch:
 permissions:
   contents: read
