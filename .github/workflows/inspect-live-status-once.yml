@@ -1,0 +1,31 @@
+name: Read current production notice status
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/inspect-live-status-once.yml']
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    env:
+      NOTICE_MANAGER_URL: ${{ vars.NOTICE_MANAGER_URL }}
+      NOTICE_SYNC_TOKEN: ${{ secrets.NOTICE_SYNC_TOKEN }}
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          node --input-type=module <<'NODE'
+          const origin=process.env.NOTICE_MANAGER_URL,token=process.env.NOTICE_SYNC_TOKEN;
+          if(origin!=='https://jigwiki-notice-manager.jigjpwiki.workers.dev'||typeof token!=='string'||token.length<32)throw Error('configuration');
+          async function call(path,body){
+            const r=await fetch(origin+'/internal/'+path,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(body),redirect:'manual',signal:AbortSignal.timeout(25000)});
+            return {status:r.status,data:await r.json()};
+          }
+          const c=await call('config-status',{});
+          console.log('CONFIG '+JSON.stringify({status:c.status,worker:c.data.worker,queue:c.data.queue}));
+          const d=await call('verify-diagnostic',{runId:'46894767854'});
+          console.log('DIAGNOSTIC '+JSON.stringify({status:d.status,version:d.data.version,state:d.data.state,targetPresent:d.data.targetPresent,newFull:d.data.newFull,reconstructed:d.data.reconstructed}));
+          NODE
