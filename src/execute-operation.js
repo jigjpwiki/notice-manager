@@ -1,4 +1,5 @@
-import {planOperation,hash} from './operation.js';
+import {planOperation} from './operation.js';
+import {verifyWrite} from './write-verification.js';
 // Never retry PUT. A persisted journal is required before a write.
 export async function executeOperation({input,wiki,dryRun,prepare}){
   let plan,before;
@@ -15,7 +16,7 @@ export async function executeOperation({input,wiki,dryRun,prepare}){
   try{if((await wiki.getMaster()).source!==before)return {state:'conflict',reason:'master-changed'};}
   catch{return {state:'write_unverified',reason:'read-after-prepare-failed'};}
   try{await wiki.put(plan.after);}catch{/* verify only, never repeat */}
-  try{if(await hash((await wiki.getMaster()).source)===plan.afterHash)return {state:'verified',reason:'verified'};}
+  try{const reason=await verifyWrite((await wiki.getMaster()).source,plan);if(reason)return {state:'verified',reason};}
   catch{/* ambiguous result */}
   return {state:'write_unverified',reason:'verification-required'};
 }

@@ -14,7 +14,7 @@ export default {async fetch(req,env){
     if(path.startsWith('/internal/')){
       if(req.method!=='POST'||!await syncAuthorized(req,env))return json({error:'unauthorized'},401);
       const name=path.slice('/internal'.length);
-      if(!['/claim','/prepare','/finish','/schedule'].includes(name))return json({error:'not-found'},404);
+      if(!['/claim','/prepare','/finish','/schedule','/recover'].includes(name))return json({error:'not-found'},404);
       const body=await req.text();if(body.length>100000)return json({error:'too-large'},413);
       return stub.fetch('https://queue'+name,{method:'POST',headers:{'Content-Type':'application/json'},body});
     }

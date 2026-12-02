@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {normalizeOperation,planOperation,fingerprint} from '../src/operation.js';
 import {parseMaster} from '../src/parser.js';
+import {verifyWrite,reconcileJournal} from '../src/write-verification.js';
 import {executeOperation} from '../src/execute-operation.js';
 import {NoticeQueue} from '../ops/web/queue.mjs';
 const source=readFileSync(new URL('./fixtures/demo.wiki',import.meta.url),'utf8');
@@ -34,4 +35,30 @@ test('daily batch uses separate enable flags and refuses blocked queue',async()=
  assert.equal((await (await q.enqueueDaily({operations:[d]})).json()).accepted,0);
  await s.put('blocked','x');assert.equal((await q.enqueueDaily({operations:[d]})).status,503);
  env.DAILY_WRITE_ENABLED='false';assert.equal((await q.enqueueDaily({operations:[d]})).status,503);
+});
+
+test('only auto-generated anchors on newly created notice headings are allowed',async()=>{
+ const p=await planOperation(source,input);
+ let i=0;const actual=p.after.replace(/^\*(?!\*)([^\r\n]*&null\{[^{}]+\};)$/gm,(line)=>line.includes('別告知')?line:line).replace(/^\*パレデミア学園新着情報 &null\{[^\r\n]+\};$/gm,line=>line+' [#a123456'+(++i)+']');
+ assert.notEqual(actual,p.after);
+ assert.equal(await verifyWrite(actual,p),'verified-anchors');
+ assert.equal(await verifyWrite(actual.replace('別告知','変更'),p),null);
+ assert.equal(await verifyWrite(actual.replace('保持するコメント','別のコメント'),p),null);
+ const journal={beforeHash:p.beforeHash,afterHash:p.afterHash,patches:p.patches};
+ assert.deepEqual(await reconcileJournal(actual,journal,'create'),{state:'verified',reason:'recovered-target-present'});
+ assert.deepEqual(await reconcileJournal(source,journal,'create'),{state:'failed',reason:'recovered-not-applied'});
+ assert.equal(await reconcileJournal(actual.replaceAll('別告知','変更'),journal,'create'),null);
+});
+test('recovery preserves journal and unlocks only proven prior outcomes',async()=>{
+ const p=await planOperation(source,input),s=storage(),q=new NoticeQueue({storage:s,blockConcurrencyWhile:fn=>fn()},{});
+ const record={operationId:id,input,state:'write_unverified',journal:{beforeHash:p.beforeHash,afterHash:p.afterHash,patches:p.patches}};
+ await s.put({['op:'+id]:record,blocked:id,pending:[]});
+ q.recoveryReader={getMaster:async()=>({source:source+'human change'})};
+ assert.equal((await q.recoverBlocked(true)).state,'held');
+ assert.equal(await s.get('blocked'),id);
+ q.recoveryReader={getMaster:async()=>({source:p.after})};
+ assert.equal((await q.recoverBlocked(true)).state,'recovered');
+ assert.equal(await s.get('blocked'),null);
+ assert.deepEqual((await q.get(id)).journal,record.journal);
+ assert.equal((await q.get(id)).state,'verified');
 });

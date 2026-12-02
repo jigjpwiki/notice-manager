@@ -1,4 +1,5 @@
 import {normalizeOperation,validId,hash} from '../../src/operation.js';
+import {reconcileJournal} from '../../src/write-verification.js';
 import {createWikiReader,WikiError} from '../../src/wiki.js';
 const ACTIVE=new Set(['accepted','dispatching','queued','running']);
 const TERMINAL=new Set(['validated','verified','conflict','failed','write_unverified']);
@@ -6,13 +7,14 @@ const MIN=60000,MAX_PENDING=50;
 const response=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store'}});
 const publicRecord=o=>({operationId:o.operationId,kind:o.input.kind,title:o.input.draft?.title??o.input.label??(o.input.kind==='delete'?'掲載終了':'編集'),state:o.state,durablyAccepted:true,createdAt:o.createdAt,updatedAt:o.updatedAt,runId:o.runId??null,dryRun:o.dryRun,reason:o.reason??null});
 export class NoticeQueue {
-  constructor(ctx,env){this.ctx=ctx;this.env=env;this.s=ctx.storage;this.reader=createWikiReader({env,cacheMs:60000});}
+  constructor(ctx,env){this.ctx=ctx;this.env=env;this.s=ctx.storage;this.reader=createWikiReader({env,cacheMs:60000});this.recoveryReader=createWikiReader({env,cacheMs:0});this.recoveryFlight=null;this.recoveryAttemptAt=0;}
   lock(fn){return this.ctx.blockConcurrencyWhile(fn);}
   async get(id){return this.s.get('op:'+id);}
   async save(o){o.updatedAt=Date.now();await this.s.put('op:'+o.operationId,o);}
   async wake(ms=1000){const target=Date.now()+ms,current=await this.s.getAlarm();if(current===null||current<=Date.now()||current>target)await this.s.setAlarm(target);}
   async accept(body,owner,rateKey){
     const input=normalizeOperation(body),digest=await hash(JSON.stringify(input));
+    if(await this.s.get('blocked'))await this.recoverBlocked(false);
     return this.lock(async()=>{
       const existing=await this.get(input.operationId);
       if(existing){
@@ -38,6 +40,32 @@ export class NoticeQueue {
       await this.s.put({['op:'+input.operationId]:record,pending:[...pending,input.operationId],'public-quota':quota});
       return response(publicRecord(record),202);
     });
+  }
+  async recoverBlocked(force=false){
+    if(this.recoveryFlight)return this.recoveryFlight;
+    if(!force&&Date.now()-this.recoveryAttemptAt<60000)return {state:'held',reason:'recovery-cooldown'};
+    this.recoveryAttemptAt=Date.now();
+    const task=(async()=>{
+      const id=await this.s.get('blocked');
+      if(!id)return {state:'clear'};
+      const o=await this.get(id);
+      if(!o||o.state!=='write_unverified'||!o.journal)return {state:'held',reason:'journal-missing'};
+      let result;
+      try{result=await reconcileJournal((await this.recoveryReader.getMaster()).source,o.journal,o.input.kind);}
+      catch{return {state:'held',reason:'recovery-read-failed'};}
+      if(!result)return {state:'held',reason:'manual-review-required',kind:o.input.kind,runId:o.runId??null};
+      return this.lock(async()=>{
+        const latest=await this.get(id);
+        if(await this.s.get('blocked')!==id||latest?.state!=='write_unverified'||latest.journal?.afterHash!==o.journal.afterHash)return {state:'held',reason:'recovery-state-changed'};
+        await this.wake();
+        const next={...latest,...result,updatedAt:Date.now()};
+        // Atomic storage update; keep journal and receipt, never replay PUT.
+        await this.s.put({['op:'+id]:next,blocked:null});
+        return {state:'recovered',result:result.state,reason:result.reason,runId:latest.runId??null};
+      });
+    })();
+    this.recoveryFlight=task;
+    try{return await task;}finally{if(this.recoveryFlight===task)this.recoveryFlight=null;}
   }
   async enqueueDaily(body){
     if(this.env.DAILY_WRITE_ENABLED!=='true'||this.env.WIKI_WRITE_ENABLED!=='true'||this.env.SUBMISSIONS_ENABLED!=='true'||!this.env.GITHUB_TOKEN||!this.env.SYNC_TOKEN)return response({error:'daily-disabled'},503);
@@ -144,6 +172,7 @@ export class NoticeQueue {
         const id=path.split('/').at(-1),o=validId(id)?await this.get(id):null;
         return o&&o.owner===owner?response(publicRecord(o)):response({error:'not-found'},404);
       }
+      if(path==='/recover'&&req.method==='POST'){const result=await this.recoverBlocked(true);return response(result,result.state==='held'?409:200);}
       if(path==='/schedule'&&req.method==='POST')return this.enqueueDaily(await req.json());
       if(['/claim','/prepare','/finish'].includes(path)&&req.method==='POST')return this.internal(path,await req.json());
       return response({error:'not-found'},404);
