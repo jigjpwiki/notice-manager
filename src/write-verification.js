@@ -126,6 +126,6 @@ function inspectTarget(actual,journal){
  return {target:'candidate',candidates:candidates.length,expectedIssues:n.issues,actualIssues:candidates.map(x=>x.issues),expectedSections:n.sections.length,actualSections:candidates.map(x=>x.sections.length),differences:candidates.flatMap(c=>c.sections.map((idx,k)=>{
  const e=expected.sections[n.sections[k]]?.raw??'',a=live.sections[idx].raw;
  const el=e.split(/\r?\n/),al=a.split(/\r?\n/);
- return {section:k,expectedLines:el.length,actualLines:al.length,lines:el.map((l,i)=>({line:i,difference:describe(l,al[i]??'')})).filter(x=>x.difference).slice(0,10)};
+ return {section:k,expectedLines:el.length,actualLines:al.length,heading:{expectedCategory:expected.sections[n.sections[k]]?.category,actualCategory:live.sections[idx].category,expectedAnchor:expected.sections[n.sections[k]]?.anchor,actualAnchor:live.sections[idx].anchor,tagKeysEqual:JSON.stringify(expected.sections[n.sections[k]]?.tags)===JSON.stringify(live.sections[idx].tags),personsEqual:JSON.stringify(expected.sections[n.sections[k]]?.persons)===JSON.stringify(live.sections[idx].persons),differenceWithoutAnchor:describe(el[0].replace(anchor,''),al[0].replace(anchor,'')),expectedHeading:el[0],actualHeading:al[0]},lines:el.map((l,i)=>({line:i,difference:describe(l,al[i]??'')})).filter(x=>x.difference).slice(0,10)};
  }))};
 }

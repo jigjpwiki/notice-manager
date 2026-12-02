@@ -38,6 +38,8 @@ jobs:
             if(!r.ok)throw Error('diagnostic-'+r.status);
             const x=await r.json();
             console.log('DIAGNOSTIC '+JSON.stringify(x));
+            if(x.targetPresent===false&&!x.target){if(i===8)throw Error('diagnostic-version-not-deployed');await new Promise(r=>setTimeout(r,10000));continue;}
+            if(x.target==='candidate'&&!x.differences?.[0]?.heading){if(i===8)throw Error('diagnostic-version-not-deployed');await new Promise(r=>setTimeout(r,10000));continue;}
             break;
           }
           NODE
