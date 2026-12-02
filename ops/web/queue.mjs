@@ -1,6 +1,6 @@
 import {enabled,flagStatus} from './flags.mjs';
 import {normalizeOperation,validId,hash} from '../../src/operation.js';
-import {reconcileJournal} from '../../src/write-verification.js';
+import {reconcileJournal,diagnoseCreation} from '../../src/write-verification.js';
 import {createWikiReader,WikiError} from '../../src/wiki.js';
 const ACTIVE=new Set(['accepted','dispatching','queued','running']);
 const TERMINAL=new Set(['validated','verified','conflict','failed','write_unverified']);
@@ -172,6 +172,16 @@ export class NoticeQueue {
       if(path.startsWith('/operations/')&&req.method==='GET'){
         const id=path.split('/').at(-1),o=validId(id)?await this.get(id):null;
         return o&&o.owner===owner?response(publicRecord(o)):response({error:'not-found'},404);
+      }
+      if(path==='/verify-diagnostic'&&req.method==='POST'){
+        const {runId}=await req.json();
+        if(typeof runId!=='string'||!/^\d{1,24}$/.test(runId))return response({error:'invalid-run'},400);
+        const rows=await this.s.list({prefix:'op:'}),matches=[...rows.values()].filter(o=>o.runId===runId&&o.journal);
+        if(matches.length!==1)return response({error:'journal-not-found'},404);
+        const o=matches[0];
+        if(o.input.kind!=='create')return response({kind:o.input.kind,state:o.state});
+        const actual=(await this.recoveryReader.getMaster()).source;
+        return response({kind:o.input.kind,state:o.state,...await diagnoseCreation(actual,o.journal)});
       }
       if(path==='/config-status'&&req.method==='POST'){
         return response({write:flagStatus(this.env.WIKI_WRITE_ENABLED),submissions:flagStatus(this.env.SUBMISSIONS_ENABLED),daily:flagStatus(this.env.DAILY_WRITE_ENABLED),blocked:!!(await this.s.get('blocked'))});

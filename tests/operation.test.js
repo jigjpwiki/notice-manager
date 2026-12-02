@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {normalizeOperation,planOperation,fingerprint} from '../src/operation.js';
 import {parseMaster} from '../src/parser.js';
-import {verifyWrite,reconcileJournal} from '../src/write-verification.js';
+import {verifyWrite,reconcileJournal,verifyCreationBoundary,diagnoseCreation} from '../src/write-verification.js';
 import {executeOperation} from '../src/execute-operation.js';
 import {NoticeQueue} from '../ops/web/queue.mjs';
 const source=readFileSync(new URL('./fixtures/demo.wiki',import.meta.url),'utf8');
@@ -13,7 +13,7 @@ test('plan creates exactly one logical notice',async()=>{const p=await planOpera
 test('edit fingerprint conflicts after human change',async()=>{const p=parseMaster(source),target=await fingerprint(p,p.notices[0]);await assert.rejects(planOperation(source.replaceAll('記念グッズ','変更したグッズ'),{kind:'delete',target}),/target-conflict/);});
 test('dry run does not prepare or PUT',async()=>{const result=await executeOperation({input,dryRun:true,wiki:{getMaster:async()=>({source}),put:async()=>assert.fail()},prepare:async()=>assert.fail()});assert.equal(result.state,'validated');});
 test('journal precedes single PUT and verification',async()=>{let current=source,writes=0,prepared=false;const result=await executeOperation({input,dryRun:false,wiki:{getMaster:async()=>({source:current}),put:async s=>{assert.ok(prepared);writes++;current=s;throw Error('response lost');}},prepare:async()=>{prepared=true;}});assert.equal(writes,1);assert.equal(result.state,'verified');});
-test('unknown PUT never replayed',async()=>{let writes=0;const result=await executeOperation({input,dryRun:false,wiki:{getMaster:async()=>({source}),put:async()=>{writes++;throw Error();}},prepare:async()=>{}});assert.equal(writes,1);assert.equal(result.state,'write_unverified');});
+test('unknown PUT never replayed',async()=>{let writes=0;const result=await executeOperation({input,dryRun:false,wiki:{getMaster:async()=>({source}),put:async()=>{writes++;throw Error();}},prepare:async()=>{},sleep:async()=>{}});assert.equal(writes,1);assert.equal(result.state,'write_unverified');});
 function storage(){const m=new Map();let alarm=null;return {m,get:async k=>structuredClone(m.get(k)),put:async(k,v)=>{if(typeof k==='string')m.set(k,structuredClone(v));else for(const [key,val] of Object.entries(k))m.set(key,structuredClone(val));},getAlarm:async()=>alarm,setAlarm:async n=>{alarm=n;},list:async()=>m};}
 test('accept persists record and alarm; same ID replay and owner isolation; one claim',async()=>{
  const s=storage(),q=new NoticeQueue({storage:s,blockConcurrencyWhile:fn=>fn()},{SUBMISSIONS_ENABLED:'true',GITHUB_TOKEN:'fake',SYNC_TOKEN:'x'.repeat(32)});
@@ -91,4 +91,30 @@ test('queued dry run cannot become a live write after enabling production',async
  const s=storage(),env={SUBMISSIONS_ENABLED:'true',WIKI_WRITE_ENABLED:'false',GITHUB_TOKEN:'fake',SYNC_TOKEN:'x'.repeat(32)},q=new NoticeQueue({storage:s,blockConcurrencyWhile:fn=>fn()},env);
  await q.accept(input,'a','a'.repeat(64));env.WIKI_WRITE_ENABLED='true';await q.next();
  const c=await (await q.internal('/claim',{operationId:id,runId:'123'})).json();assert.equal(c.dryRun,true);
+});
+
+test('full verification tolerates only server heading anchors, CRLF and terminal newlines',async()=>{
+ const p=await planOperation(source,input);
+ let i=0;const actual=p.after.replace(/^\*パレデミア学園新着情報 &null\{[^\r\n]+\};$/gm,l=>l+' [#b123456'+(++i)+']').replace(/\n+$/,'\n\n').replace(/\n/g,'\r\n');
+ assert.equal(await verifyWrite(actual,p),'verified-wiki-format');
+ assert.equal(await verifyWrite(actual.replace('別告知','改変'),p),null);
+ assert.equal(await verifyWrite(actual.replace('保持するコメント','改変'),p),null);
+});
+test('new notice boundary normalization does not permit unrelated Wiki edits',async()=>{
+ const p=await planOperation(source,input),journal={beforeHash:p.beforeHash,afterHash:p.afterHash,patches:p.patches};
+ const patch=p.patches[0],actual=source.slice(0,patch.start)+'\n'+patch.after.trim()+'\n'+source.slice(patch.end);
+ assert.ok(verifyCreationBoundary(actual,source,journal));
+ assert.equal(verifyCreationBoundary(actual.replace('保持するコメント','改変'),source,journal),false);
+ assert.equal(verifyCreationBoundary(actual.replaceAll('別告知','改変'),source,journal),false);
+ const d=await diagnoseCreation(actual,journal);assert.equal(d.reconstructed,true);assert.equal(d.boundary,true);
+});
+test('after PUT read retries handle propagation lag without writing twice',async()=>{
+ let current=source,writes=0,readsAfter=0;const waits=[];
+ const result=await executeOperation({input,dryRun:false,prepare:async()=>{},sleep:async ms=>waits.push(ms),wiki:{getMaster:async()=>({source:writes&&++readsAfter<3?source:current}),put:async s=>{writes++;current=s;}}});
+ assert.equal(writes,1);assert.equal(result.state,'verified');assert.deepEqual(waits,[2500,5000]);
+});
+test('unexpected content changes remain blocked, even when target exists',async()=>{
+ let current=source,writes=0;
+ const result=await executeOperation({input,dryRun:false,prepare:async()=>{},sleep:async()=>{},wiki:{getMaster:async()=>({source:current}),put:async s=>{writes++;current=s.replace('保持するコメント','改変');}}});
+ assert.equal(writes,1);assert.equal(result.state,'write_unverified');
 });

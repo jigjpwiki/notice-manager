@@ -19,7 +19,7 @@ try{
     const reader=createWikiReader({cacheMs:0});
     let allowed=true;
     if(automatic){try{allowed=await confirmDaily((await wiki.getMaster()).source,claim.input,reader);}catch{allowed=false;}}
-    const result=!allowed?{state:'conflict',reason:'daily-rule-changed'}:await executeOperation({input:claim.input,wiki,dryRun:claim.dryRun!==false||process.env.WIKI_WRITE_ENABLED!=='true'||(automatic&&process.env.DAILY_WRITE_ENABLED!=='true'),prepare:async journal=>{if(!(await call('prepare',{journal})).prepared)throw Error('prepare-failed');}});
+    const result=!allowed?{state:'conflict',reason:'daily-rule-changed'}:await executeOperation({input:claim.input,wiki,dryRun:claim.dryRun!==false||process.env.WIKI_WRITE_ENABLED!=='true'||(automatic&&process.env.DAILY_WRITE_ENABLED!=='true'),diagnostic:entry=>console.log(JSON.stringify(entry)),prepare:async journal=>{if(!(await call('prepare',{journal})).prepared)throw Error('prepare-failed');}});
     const finished=await call('finish',result);
     console.log(JSON.stringify({claimed:true,state:finished.state,reason:result.reason}));
     if(!['validated','verified'].includes(finished.state))process.exitCode=1;

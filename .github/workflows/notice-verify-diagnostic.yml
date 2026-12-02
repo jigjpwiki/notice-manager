@@ -1,0 +1,35 @@
+name: Verify production write format
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/notice-verify-diagnostic.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: notice-wiki-read
+  cancel-in-progress: false
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    env:
+      NOTICE_MANAGER_URL: ${{ vars.NOTICE_MANAGER_URL }}
+      NOTICE_SYNC_TOKEN: ${{ secrets.NOTICE_SYNC_TOKEN }}
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          node --input-type=module <<'NODE'
+          const origin=process.env.NOTICE_MANAGER_URL,token=process.env.NOTICE_SYNC_TOKEN;
+          if(origin!=='https://jigwiki-notice-manager.jigjpwiki.workers.dev'||typeof token!=='string'||token.length<32)throw Error('configuration');
+          for(let i=0;i<9;i++){
+            const r=await fetch(origin+'/internal/verify-diagnostic',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({runId:'46869246174'}),redirect:'manual',signal:AbortSignal.timeout(25000)});
+            if([404,503].includes(r.status)){console.log('Diagnostic route unavailable',r.status);if(i===8)throw Error('deployment-or-journal-unavailable');await new Promise(r=>setTimeout(r,10000));continue;}
+            if(!r.ok)throw Error('diagnostic-'+r.status);
+            const x=await r.json();
+            console.log('DIAGNOSTIC '+JSON.stringify(x));
+            break;
+          }
+          NODE

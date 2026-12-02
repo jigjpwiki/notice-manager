@@ -44,7 +44,7 @@ export function createWikiReader({env=process.env,fetchImpl=(...args)=>globalThi
     if(base!==BASE)throw new WikiError('invalid_configuration');
     if(typeof password!=='string'||!password.trim())throw new WikiError('not_configured');
     if(!token)await authenticate();
-    const get=()=>request('/page/'+encodeURIComponent(page),{method:'GET',headers:{Authorization:'Bearer '+token,Accept:'application/json'}},'page');
+    const get=()=>request('/page/'+encodeURIComponent(page),{method:'GET',headers:{Authorization:'Bearer '+token,Accept:'application/json','Cache-Control':'no-cache'}},'page');
     let data;
     try{data=await get();}
     catch(e){
