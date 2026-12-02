@@ -17,7 +17,7 @@ test('edit fingerprint conflicts after human change',async()=>{const p=parseMast
 test('dry run does not prepare or PUT',async()=>{const result=await executeOperation({input,dryRun:true,wiki:{getMaster:async()=>({source}),put:async()=>assert.fail()},prepare:async()=>assert.fail()});assert.equal(result.state,'validated');});
 test('journal precedes single PUT and verification',async()=>{let current=source,writes=0,prepared=false;const result=await executeOperation({input,dryRun:false,wiki:{getMaster:async()=>({source:current}),put:async s=>{assert.ok(prepared);writes++;current=s;throw Error('response lost');}},prepare:async()=>{prepared=true;}});assert.equal(writes,1);assert.equal(result.state,'verified');});
 test('unknown PUT never replayed',async()=>{let writes=0;const result=await executeOperation({input,dryRun:false,wiki:{getMaster:async()=>({source}),put:async()=>{writes++;throw Error();}},prepare:async()=>{},sleep:async()=>{}});assert.equal(writes,1);assert.equal(result.state,'write_unverified');});
-function storage(){const m=new Map();let alarm=null;return {m,get:async k=>structuredClone(m.get(k)),put:async(k,v)=>{if(typeof k==='string')m.set(k,structuredClone(v));else for(const [key,val] of Object.entries(k))m.set(key,structuredClone(val));},getAlarm:async()=>alarm,setAlarm:async n=>{alarm=n;},list:async()=>m};}
+function storage(){const m=new Map();let alarm=null;return {m,get:async k=>structuredClone(m.get(k)),put:async(k,v)=>{if(typeof k==='string')m.set(k,structuredClone(v));else for(const [key,val] of Object.entries(k))m.set(key,structuredClone(val));},getAlarm:async()=>alarm,setAlarm:async n=>{alarm=n;},list:async({prefix=''}={})=>new Map([...m].filter(([key])=>key.startsWith(prefix)))};}
 test('accept persists record and alarm; same ID replay and owner isolation; one claim',async()=>{
  const s=storage(),q=new NoticeQueue({storage:s,blockConcurrencyWhile:fn=>fn()},{SUBMISSIONS_ENABLED:'true',GITHUB_TOKEN:'fake',SYNC_TOKEN:'x'.repeat(32)});
  const a=await q.accept(input,'a','a'.repeat(64));assert.equal(a.status,202);assert.ok((await a.json()).durablyAccepted);assert.ok(await s.getAlarm());assert.equal((await s.get('pending')).length,1);
@@ -211,4 +211,55 @@ test('title entity normalization covers other visible characters but not ASCII m
  const p=await planOperation(source,{...input,draft:{...input.draft,title:'春🌸☆告知',persons:['花♡']}}),actual=p.after.replaceAll('春🌸☆告知','春&#127800;&#9734;告知');
  assert.equal(await verifyWrite(actual,p),'verified-wiki-format');
  assert.equal(await verifyWrite(actual.replaceAll('PERSON:花♡','PERSON:花&#9825;'),p),null);
+});
+
+test('manual requests are durable during verification hold and dispatch only after proven recovery',async()=>{
+ const p=await planOperation(source,input),s=storage(),env={SUBMISSIONS_ENABLED:'true',WIKI_WRITE_ENABLED:'true',GITHUB_TOKEN:'fake',SYNC_TOKEN:'x'.repeat(32)},q=new NoticeQueue({storage:s,blockConcurrencyWhile:fn=>fn()},env);
+ await q.accept(input,'a','a'.repeat(64));await q.next();
+ await q.internal('/claim',{operationId:id,runId:'123'});
+ await q.internal('/prepare',{operationId:id,runId:'123',journal:{beforeHash:p.beforeHash,afterHash:p.afterHash,patches:p.patches}});
+ await q.internal('/finish',{operationId:id,runId:'123',state:'write_unverified',reason:'verification-required'});
+ const nextId='11234567-1234-1234-1234-123456789abc',nextInput={...input,operationId:nextId};
+ const reply=await q.accept(nextInput,'b','b'.repeat(64));assert.equal(reply.status,202);
+ const receipt=await reply.json();assert.equal(receipt.queueBlocked,true);assert.equal(receipt.durablyAccepted,true);
+ assert.equal((await (await q.accept(nextInput,'b','b'.repeat(64))).json()).queueBlocked,true);
+ assert.equal((await q.accept(nextInput,'a','a'.repeat(64))).status,409);
+ assert.equal((await (await q.list('b')).json())[0].queueBlocked,true);
+ assert.equal(await q.next(),null);assert.equal((await (await q.internal('/claim',{operationId:nextId,runId:'456'})).json()).claimed,false);
+ q.recoveryReader={getMaster:async()=>({source:p.after})};
+ await q.alarm();
+ assert.equal(await s.get('blocked'),null);assert.equal((await q.get(id)).state,'verified');
+ assert.equal((await (await q.list('b')).json())[0].queueBlocked,false);
+ assert.equal((await q.next()).id,nextId);
+});
+test('alarm recovery holds ambiguous content and never repeatedly reads it',async()=>{
+ const p=await planOperation(source,input),s=storage(),q=new NoticeQueue({storage:s,blockConcurrencyWhile:fn=>fn()},{});
+ await s.put({['op:'+id]:{operationId:id,input,state:'write_unverified',journal:{beforeHash:p.beforeHash,afterHash:p.afterHash,patches:p.patches}},blocked:id,pending:[]});
+ let reads=0;q.recoveryReader={getMaster:async()=>{reads++;return {source:source+'human change'};}};
+ await q.alarm();await q.alarm();
+ assert.equal(reads,1);assert.equal(await s.get('blocked'),id);
+ assert.equal((await s.get('auto-recovery')).stopped,true);
+ // Manual reconciliation remains available after the automatic budget stops.
+ q.recoveryReader={getMaster:async()=>({source:p.after})};
+ assert.equal((await q.recoverBlocked(true)).state,'recovered');
+});
+test('transient automatic recovery has a persistent three-attempt limit',async()=>{
+ const p=await planOperation(source,input),s=storage(),ctx={storage:s,blockConcurrencyWhile:fn=>fn()};
+ await s.put({['op:'+id]:{operationId:id,input,state:'write_unverified',journal:{beforeHash:p.beforeHash,afterHash:p.afterHash,patches:p.patches}},blocked:id,pending:[]});
+ let reads=0;
+ for(let i=0;i<4;i++){
+  const q=new NoticeQueue(ctx,{});q.recoveryReader={getMaster:async()=>{reads++;throw Error('temporary');}};
+  const marker=await s.get('auto-recovery');if(marker)await s.put('auto-recovery',{...marker,nextAt:0});
+  await q.alarm();
+ }
+ assert.equal(reads,3);assert.equal(await s.get('blocked'),id);assert.equal((await s.get('auto-recovery')).stopped,true);
+});
+
+test('automatic recovery never treats unchanged Wiki as proof a lost PUT did not apply',async()=>{
+ const p=await planOperation(source,input),s=storage(),q=new NoticeQueue({storage:s,blockConcurrencyWhile:fn=>fn()},{});
+ await s.put({['op:'+id]:{operationId:id,input,state:'write_unverified',journal:{beforeHash:p.beforeHash,afterHash:p.afterHash,patches:p.patches}},blocked:id,pending:[]});
+ q.recoveryReader={getMaster:async()=>({source})};
+ await q.alarm();
+ assert.equal(await s.get('blocked'),id);assert.equal((await q.get(id)).state,'write_unverified');
+ assert.equal((await s.get('auto-recovery')).stopped,true);
 });

@@ -19,7 +19,7 @@ function deletedTitle(o){
  }catch{/* fallback to label; never infer another notice */}
  return o.input.label||'タイトル不明';
 }
-const publicRecord=o=>({operationId:o.operationId,kind:o.input.kind,title:o.input.kind==='delete'?deletedTitle(o):o.input.draft?.title??o.input.label??'編集',state:o.state,durablyAccepted:true,createdAt:o.createdAt,updatedAt:o.updatedAt,runId:o.runId??null,dryRun:o.dryRun,reason:o.reason??null});
+const publicRecord=(o,blocked=false)=>({queueBlocked:!!blocked&&ACTIVE.has(o.state),operationId:o.operationId,kind:o.input.kind,title:o.input.kind==='delete'?deletedTitle(o):o.input.draft?.title??o.input.label??'編集',state:o.state,durablyAccepted:true,createdAt:o.createdAt,updatedAt:o.updatedAt,runId:o.runId??null,dryRun:o.dryRun,reason:o.reason??null});
 export class NoticeQueue {
   constructor(ctx,env){this.ctx=ctx;this.env=env;this.s=ctx.storage;this.reader=createWikiReader({env,cacheMs:60000});this.recoveryReader=createWikiReader({env,cacheMs:0});this.recoveryFlight=null;this.recoveryAttemptAt=0;}
   lock(fn){return this.ctx.blockConcurrencyWhile(fn);}
@@ -28,7 +28,6 @@ export class NoticeQueue {
   async wake(ms=1000){const target=Date.now()+ms,current=await this.s.getAlarm();if(current===null||current<=Date.now()||current>target)await this.s.setAlarm(target);}
   async accept(body,owner,rateKey){
     const input=normalizeOperation(body),digest=await hash(JSON.stringify(input));
-    if(await this.s.get('blocked'))await this.recoverBlocked(false);
     return this.lock(async()=>{
       const existing=await this.get(input.operationId);
       if(existing){
@@ -38,11 +37,12 @@ export class NoticeQueue {
           if(input.kind!=='delete'||existing.input.kind!=='delete'||existing.input.label!==undefined||await hash(JSON.stringify(legacy))!==existing.digest)return response({error:'idempotency-conflict'},409);
         }
         if(ACTIVE.has(existing.state))await this.wake();
-        return response(publicRecord(existing),202);
+        return response(publicRecord(existing,await this.s.get('blocked')),202);
       }
       const pending=await this.s.get('pending')??[];
       if(pending.length>=MAX_PENDING)return response({error:'queue-full'},429);
-      if(await this.s.get('blocked'))return response({error:'queue-blocked'},503);
+      // A verification hold stops execution, not durable manual acceptance.
+      const blocked=await this.s.get('blocked');
       if(!enabled(this.env.SUBMISSIONS_ENABLED)||!this.env.GITHUB_TOKEN||!this.env.SYNC_TOKEN||this.env.SYNC_TOKEN.length<32)return response({error:'submissions-disabled'},503);
       // Anonymous submissions are bounded globally and per network identity per UTC day.
       const day=new Date().toISOString().slice(0,10);
@@ -56,10 +56,10 @@ export class NoticeQueue {
       // Set the persistent alarm before recording acceptance. If the subsequent save fails, no 202.
       await this.wake();
       await this.s.put({['op:'+input.operationId]:record,pending:[...pending,input.operationId],'public-quota':quota});
-      return response(publicRecord(record),202);
+      return response(publicRecord(record,blocked),202);
     });
   }
-  async recoverBlocked(force=false){
+  async recoverBlocked(force=false,positiveOnly=false){
     if(this.recoveryFlight)return this.recoveryFlight;
     if(!force&&Date.now()-this.recoveryAttemptAt<60000)return {state:'held',reason:'recovery-cooldown'};
     this.recoveryAttemptAt=Date.now();
@@ -72,18 +72,48 @@ export class NoticeQueue {
       try{result=await reconcileJournal((await this.recoveryReader.getMaster()).source,o.journal,o.input.kind);}
       catch{return {state:'held',reason:'recovery-read-failed'};}
       if(!result)return {state:'held',reason:'manual-review-required',kind:o.input.kind,runId:o.runId??null};
+      // An unchanged read may still be propagation lag after a lost PUT response.
+      // Only positively verified writes can be automatically unblocked.
+      if(positiveOnly&&result.state!=='verified')return {state:'held',reason:'not-applied-review-required'};
       return this.lock(async()=>{
         const latest=await this.get(id);
         if(await this.s.get('blocked')!==id||latest?.state!=='write_unverified'||latest.journal?.afterHash!==o.journal.afterHash)return {state:'held',reason:'recovery-state-changed'};
         await this.wake();
         const next={...latest,...result,updatedAt:Date.now()};
         // Atomic storage update; keep journal and receipt, never replay PUT.
-        await this.s.put({['op:'+id]:next,blocked:null});
+        await this.s.put({['op:'+id]:next,blocked:null,'auto-recovery':null});
         return {state:'recovered',result:result.state,reason:result.reason,runId:latest.runId??null};
       });
     })();
     this.recoveryFlight=task;
     try{return await task;}finally{if(this.recoveryFlight===task)this.recoveryFlight=null;}
+  }
+  // Bounded, read-only recovery: retry only transient Wiki read errors.
+  // Persist the attempt budget so a Durable Object restart cannot reset it.
+  async autoRecover(){
+    const attempt=await this.lock(async()=>{
+      const id=await this.s.get('blocked');
+      if(!id)return null;
+      const previous=await this.s.get('auto-recovery');
+      const record=previous?.id===id?previous:{id,attempts:0,nextAt:0,stopped:false};
+      if(record.stopped||record.attempts>=3)return null;
+      if(record.nextAt>Date.now()){await this.wake(record.nextAt-Date.now());return null;}
+      const next={...record,attempts:record.attempts+1,nextAt:Date.now()+MIN};
+      // Watchdog also covers an interruption during the read.
+      await this.wake(MIN);
+      await this.s.put('auto-recovery',next);
+      return next;
+    });
+    if(!attempt)return;
+    const result=await this.recoverBlocked(true,true);
+    await this.lock(async()=>{
+      if(await this.s.get('blocked')!==attempt.id)return;
+      const current=await this.s.get('auto-recovery');
+      if(current?.id!==attempt.id||current.attempts!==attempt.attempts)return;
+      const retry=result.reason==='recovery-read-failed'&&attempt.attempts<3;
+      await this.s.put('auto-recovery',{...attempt,stopped:!retry});
+      if(retry)await this.wake(Math.max(1000,attempt.nextAt-Date.now()));
+    });
   }
   async enqueueDaily(body){
     if(!enabled(this.env.DAILY_WRITE_ENABLED)||!enabled(this.env.WIKI_WRITE_ENABLED)||!enabled(this.env.SUBMISSIONS_ENABLED)||!this.env.GITHUB_TOKEN||!this.env.SYNC_TOKEN)return response({error:'daily-disabled'},503);
@@ -104,7 +134,7 @@ export class NoticeQueue {
       return response({accepted:added},202);
     });
   }
-  async list(owner){const rows=await this.s.list({prefix:'op:'});return response([...rows.values()].filter(o=>o.owner===owner).sort((a,b)=>b.createdAt-a.createdAt).slice(0,100).map(publicRecord));}
+  async list(owner){const rows=await this.s.list({prefix:'op:'}),blocked=await this.s.get('blocked');return response([...rows.values()].filter(o=>o.owner===owner).sort((a,b)=>b.createdAt-a.createdAt).slice(0,100).map(o=>publicRecord(o,blocked)));}
   async next(){
     return this.lock(async()=>{
       const pending=await this.s.get('pending')??[];
@@ -114,8 +144,9 @@ export class NoticeQueue {
         // A claimed run is never automatically replayed. Block the queue if it may have written.
         if(o.state==='running'){
           if(Date.now()<o.deadline){await this.wake(Math.max(1000,o.deadline-Date.now()));return null;}
-          o.state=o.journal?'write_unverified':'failed';o.reason='runner-timeout';await this.save(o);
-          if(o.journal)await this.s.put('blocked',o.operationId);
+          o.state=o.journal?'write_unverified':'failed';o.reason='runner-timeout';
+          if(o.journal){o.updatedAt=Date.now();await this.s.put({['op:'+o.operationId]:o,blocked:o.operationId});}
+          else await this.save(o);
           continue;
         }
         if(await this.s.get('blocked'))return null;
@@ -130,7 +161,7 @@ export class NoticeQueue {
     });
   }
   async alarm(){
-    const item=await this.next();if(!item)return;
+    const item=await this.next();if(!item){await this.autoRecover();return;}
     let ok=false,runId=null;
     try{
       const res=await fetch('https://api.github.com/repos/jigjpwiki/notice-manager/actions/workflows/notice-operation.yml/dispatches',{method:'POST',headers:{Authorization:'Bearer '+this.env.GITHUB_TOKEN,Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28','User-Agent':'jigwiki-notice-manager','Content-Type':'application/json'},body:JSON.stringify({ref:'main',inputs:{operation_id:item.id},return_run_details:true}),redirect:'manual',signal:AbortSignal.timeout(10000)});
@@ -170,8 +201,9 @@ export class NoticeQueue {
         // A prepared operation cannot silently become a generic failure.
         o.state=o.journal&&!['verified','conflict'].includes(body.state)?'write_unverified':body.state;
         o.reason=typeof body.reason==='string'&&/^[a-z0-9-]{1,64}$/.test(body.reason)?body.reason:null;
-        if(o.state==='write_unverified')await this.s.put('blocked',o.operationId);
-        await this.save(o);await this.wake();
+        await this.wake();
+        if(o.state==='write_unverified'){o.updatedAt=Date.now();await this.s.put({['op:'+o.operationId]:o,blocked:o.operationId});}
+        else await this.save(o);
         return response({finished:true,state:o.state});
       }
       return response({error:'not-found'},404);
@@ -188,7 +220,7 @@ export class NoticeQueue {
       if(path==='/operations'&&req.method==='POST')return this.accept(await req.json(),owner,req.headers.get('X-Rate-Key'));
       if(path.startsWith('/operations/')&&req.method==='GET'){
         const id=path.split('/').at(-1),o=validId(id)?await this.get(id):null;
-        return o&&o.owner===owner?response(publicRecord(o)):response({error:'not-found'},404);
+        return o&&o.owner===owner?response(publicRecord(o,await this.s.get('blocked'))):response({error:'not-found'},404);
       }
       if(path==='/verify-diagnostic'&&req.method==='POST'){
         const {runId}=await req.json();
