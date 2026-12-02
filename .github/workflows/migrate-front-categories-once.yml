@@ -1,0 +1,23 @@
+name: One-time front notice category migration
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/migrate-front-categories-once.yml']
+permissions:
+  contents: read
+concurrency:
+  group: notice-wiki-read
+  cancel-in-progress: false
+jobs:
+  migrate:
+    if: "github.event.head_commit.message == 'chore: enable school colab and media notices on Wiki front'"
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    env:
+      WIKI_PASSWORD: ${{ secrets.WIKI_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node src/migrate-front-categories-once.js
