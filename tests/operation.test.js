@@ -212,3 +212,45 @@ test('title entity normalization covers other visible characters but not ASCII m
  assert.equal(await verifyWrite(actual,p),'verified-wiki-format');
  assert.equal(await verifyWrite(actual.replaceAll('PERSON:花♡','PERSON:花&#9825;'),p),null);
 });
+
+test('manual requests are durable during verification hold and dispatch only after proven recovery',async()=>{
+ const p=await planOperation(source,input),s=storage(),env={SUBMISSIONS_ENABLED:'true',WIKI_WRITE_ENABLED:'true',GITHUB_TOKEN:'fake',SYNC_TOKEN:'x'.repeat(32)},q=new NoticeQueue({storage:s,blockConcurrencyWhile:fn=>fn()},env);
+ await q.accept(input,'a','a'.repeat(64));await q.next();
+ await q.internal('/claim',{operationId:id,runId:'123'});
+ await q.internal('/prepare',{operationId:id,runId:'123',journal:{beforeHash:p.beforeHash,afterHash:p.afterHash,patches:p.patches}});
+ await q.internal('/finish',{operationId:id,runId:'123',state:'write_unverified',reason:'verification-required'});
+ const nextId='11234567-1234-1234-1234-123456789abc',nextInput={...input,operationId:nextId};
+ const reply=await q.accept(nextInput,'b','b'.repeat(64));assert.equal(reply.status,202);
+ const receipt=await reply.json();assert.equal(receipt.queueBlocked,true);assert.equal(receipt.durablyAccepted,true);
+ assert.equal((await (await q.accept(nextInput,'b','b'.repeat(64))).json()).queueBlocked,true);
+ assert.equal((await q.accept(nextInput,'a','a'.repeat(64))).status,409);
+ assert.equal((await (await q.list('b')).json())[0].queueBlocked,true);
+ assert.equal(await q.next(),null);assert.equal((await (await q.internal('/claim',{operationId:nextId,runId:'456'})).json()).claimed,false);
+ q.recoveryReader={getMaster:async()=>({source:p.after})};
+ await q.alarm();
+ assert.equal(await s.get('blocked'),null);assert.equal((await q.get(id)).state,'verified');
+ assert.equal((await (await q.list('b')).json())[0].queueBlocked,false);
+ assert.equal((await q.next()).id,nextId);
+});
+test('alarm recovery holds ambiguous content and never repeatedly reads it',async()=>{
+ const p=await planOperation(source,input),s=storage(),q=new NoticeQueue({storage:s,blockConcurrencyWhile:fn=>fn()},{});
+ await s.put({['op:'+id]:{operationId:id,input,state:'write_unverified',journal:{beforeHash:p.beforeHash,afterHash:p.afterHash,patches:p.patches}},blocked:id,pending:[]});
+ let reads=0;q.recoveryReader={getMaster:async()=>{reads++;return {source:source+'human change'};}};
+ await q.alarm();await q.alarm();
+ assert.equal(reads,1);assert.equal(await s.get('blocked'),id);
+ assert.equal((await s.get('auto-recovery')).stopped,true);
+ // Manual reconciliation remains available after the automatic budget stops.
+ q.recoveryReader={getMaster:async()=>({source:p.after})};
+ assert.equal((await q.recoverBlocked(true)).state,'recovered');
+});
+test('transient automatic recovery has a persistent three-attempt limit',async()=>{
+ const p=await planOperation(source,input),s=storage(),ctx={storage:s,blockConcurrencyWhile:fn=>fn()};
+ await s.put({['op:'+id]:{operationId:id,input,state:'write_unverified',journal:{beforeHash:p.beforeHash,afterHash:p.afterHash,patches:p.patches}},blocked:id,pending:[]});
+ let reads=0;
+ for(let i=0;i<4;i++){
+  const q=new NoticeQueue(ctx,{});q.recoveryReader={getMaster:async()=>{reads++;throw Error('temporary');}};
+  const marker=await s.get('auto-recovery');if(marker)await s.put('auto-recovery',{...marker,nextAt:0});
+  await q.alarm();
+ }
+ assert.equal(reads,3);assert.equal(await s.get('blocked'),id);assert.equal((await s.get('auto-recovery')).stopped,true);
+});
