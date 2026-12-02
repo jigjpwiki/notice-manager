@@ -18,7 +18,10 @@ export function stripNewAnchors(actual,expected){
 }
 // WIKIWIKI can normalize CRLF and the final newline, and assign anchors to
 // unanchored headings. Never ignore body edits, existing anchors, or inner blank lines.
-const normalizePage=s=>s.replace(/\r\n/g,'\n').replace(/\n+$/,'');
+// The production API stores the hiragana VU in the PN category as a decimal entity.
+ // Canonicalize only this known category prefix, never PERSON tags, title, or body.
+const normalizePNCategory=s=>s.replace(/^(\*ぷろの)ゔ(ぁ[^\r\n]* &null\{[^}\r\n]*\bBOX:PN(?=\s|})[^}\r\n]*\};(?:[ \t]+\[#[a-zA-Z0-9_-]+\])?[ \t]*)$/gm,'$1&#12436;$2');
+const normalizePage=s=>normalizePNCategory(s.replace(/\r\n/g,'\n').replace(/\n+$/,''));
 function stripPageAnchors(actual,expected){
  const a=normalizePage(actual).split('\n'),e=normalizePage(expected).split('\n');
  if(a.length!==e.length)return null;
@@ -76,7 +79,7 @@ export function verifyCreationBoundary(actual,before,journal){
 // removing only the known inserted sections plus their boundary newlines.
 // The saved beforeHash prevents a guessed reconstruction from being accepted.
 export async function diagnoseCreation(actual,journal){
- const m=creationMatch(actual,journal);if(!m)return {targetPresent:false,reconstructed:false,...inspectTarget(actual,journal)};
+ const m=creationMatch(actual,journal);if(!m)return {version:2,targetPresent:false,reconstructed:false,...inspectTarget(actual,journal)};
  const {patch:p,start,end}=m;
  const head=actual.slice(0,start),tail=actual.slice(end);
  const left=head.replace(/(?:\r?\n)+$/,''),right=tail.replace(/^(?:\r?\n)+/,'');
@@ -90,11 +93,11 @@ export async function diagnoseCreation(actual,journal){
     if(await hash(original)!==journal.beforeHash)continue;
     const planned=original.slice(0,p.start)+p.after+original.slice(p.end);
     if(await hash(planned)!==journal.afterHash)continue;
-    return {targetPresent:true,reconstructed:true,oldExact:await hash(actual)===journal.afterHash,oldAnchors:stripNewAnchors(actual,planned)===planned,newFull:await verifyWrite(actual,{after:planned,afterHash:journal.afterHash}),boundary:verifyCreationBoundary(actual,original,journal),plannedLength:planned.length,actualLength:actual.length,plannedFinalNewlines:planned.match(/(?:\r?\n)+$/)?.[0].length??0,actualFinalNewlines:actual.match(/(?:\r?\n)+$/)?.[0].length??0};
+    return {version:2,targetPresent:true,reconstructed:true,oldExact:await hash(actual)===journal.afterHash,oldAnchors:stripNewAnchors(actual,planned)===planned,newFull:await verifyWrite(actual,{after:planned,afterHash:journal.afterHash}),boundary:verifyCreationBoundary(actual,original,journal),plannedLength:planned.length,actualLength:actual.length,plannedFinalNewlines:planned.match(/(?:\r?\n)+$/)?.[0].length??0,actualFinalNewlines:actual.match(/(?:\r?\n)+$/)?.[0].length??0};
    }
   }
  }
- return {targetPresent:true,reconstructed:false,...inspectTarget(actual,journal)};
+ return {version:2,targetPresent:true,reconstructed:false,...inspectTarget(actual,journal)};
 }
 // Recovery never writes to Wiki or replays the original operation.
 // A full-source hash is preferred. For a creation, an exact, unique inserted fragment
@@ -126,6 +129,6 @@ function inspectTarget(actual,journal){
  return {target:'candidate',candidates:candidates.length,expectedIssues:n.issues,actualIssues:candidates.map(x=>x.issues),expectedSections:n.sections.length,actualSections:candidates.map(x=>x.sections.length),differences:candidates.flatMap(c=>c.sections.map((idx,k)=>{
  const e=expected.sections[n.sections[k]]?.raw??'',a=live.sections[idx].raw;
  const el=e.split(/\r?\n/),al=a.split(/\r?\n/);
- return {section:k,expectedLines:el.length,actualLines:al.length,heading:{expectedCategory:expected.sections[n.sections[k]]?.category,actualCategory:live.sections[idx].category,expectedAnchor:expected.sections[n.sections[k]]?.anchor,actualAnchor:live.sections[idx].anchor,tagKeysEqual:JSON.stringify(expected.sections[n.sections[k]]?.tags)===JSON.stringify(live.sections[idx].tags),personsEqual:JSON.stringify(expected.sections[n.sections[k]]?.persons)===JSON.stringify(live.sections[idx].persons),differenceWithoutAnchor:describe(el[0].replace(anchor,''),al[0].replace(anchor,'')),expectedHeading:el[0],actualHeading:al[0]},lines:el.map((l,i)=>({line:i,difference:describe(l,al[i]??'')})).filter(x=>x.difference).slice(0,10)};
+ return {section:k,expectedLines:el.length,actualLines:al.length,heading:{expectedCategory:expected.sections[n.sections[k]]?.category,actualCategory:live.sections[idx].category,expectedAnchor:expected.sections[n.sections[k]]?.anchor,actualAnchor:live.sections[idx].anchor,tagKeysEqual:JSON.stringify(expected.sections[n.sections[k]]?.tags)===JSON.stringify(live.sections[idx].tags),personsEqual:JSON.stringify(expected.sections[n.sections[k]]?.persons)===JSON.stringify(live.sections[idx].persons),differenceWithoutAnchor:describe(el[0].replace(anchor,''),al[0].replace(anchor,'')),categoryEntityOnly:normalizePNCategory(el[0])===al[0].replace(anchor,'')},lines:el.map((l,i)=>({line:i,difference:describe(l,al[i]??'')})).filter(x=>x.difference).slice(0,10)};
  }))};
 }

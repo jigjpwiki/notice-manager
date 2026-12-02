@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {normalizeOperation,planOperation,fingerprint,hash} from '../src/operation.js';
 import {parseMaster} from '../src/parser.js';
+import {generateNotice} from '../src/templates.js';
 import {verifyWrite,reconcileJournal,verifyCreationBoundary,diagnoseCreation} from '../src/write-verification.js';
 import {executeOperation} from '../src/execute-operation.js';
 import {NoticeQueue} from '../ops/web/queue.mjs';
@@ -129,4 +130,27 @@ test('production regression 46869246174: two new anchors and two EOF newlines re
  assert.equal(actual.length-after.length,23);
  assert.equal(await verifyWrite(actual,expected),'verified-wiki-format');
  assert.equal(await verifyWrite(actual.replace('別告知','改変'),expected),null);
+});
+
+test('PN production regression 46871881808: category VU entity, two anchors, final newline',async()=>{
+ const pn={...input,draft:{...input.draft,box:'PN',type:'GOODSLIMIT',persons:['小澄くろまる'],announcedAt:'2026-12-02',saleEndAt:'2026-12-23 23:23:23',schedule:{hideAt:'2026-12-09T00:00:00',showAt:'2026-12-16T23:23:23'}}};
+ const plan=await planOperation(source,pn);
+ assert.match(generateNotice(pn.draft),/^\*ぷろの&#12436;ぁグッズ情報/);
+ const after=plan.after.replaceAll('*ぷろの&#12436;ぁ','*ぷろのゔぁ').replace(/\n+$/,'')+'\n\n';
+ const legacy={...plan,after,afterHash:await hash(after),patches:plan.patches.map(p=>({...p,after:p.after.replaceAll('*ぷろの&#12436;ぁ','*ぷろのゔぁ')}))};
+ let n=0;const actual=after.replace(/^\*ぷろのゔぁ[^\r\n]+$/gm,l=>l.replace('ぷろのゔぁ','ぷろの&#12436;ぁ')+' [#d123456'+(++n)+']').replace(/\n+$/,'\n');
+ assert.equal(n,2);
+ assert.equal(actual.length-after.length,37);
+ assert.equal(await verifyWrite(actual,legacy),'verified-wiki-format');
+ assert.equal(await verifyWrite(actual.replace('PERSON:小澄くろまる','PERSON:別人'),legacy),null);
+ assert.equal(await verifyWrite(actual.replace('TOPSHOW:2026-12-16','TOPSHOW:2026-12-17'),legacy),null);
+ assert.equal(await verifyWrite(actual.replace('別告知','改変'),legacy),null);
+ assert.deepEqual(await reconcileJournal(actual,legacy,'create'),{state:'verified',reason:'recovered-target-present'});
+ assert.equal(await reconcileJournal(actual.replaceAll('別告知','改変'),legacy,'create'),null);
+});
+test('new PN registration verifies correctly after server normalization and only one PUT',async()=>{
+ const pn={...input,draft:{...input.draft,box:'PN'}};
+ let current=source,writes=0,i=0;
+ const result=await executeOperation({input:pn,dryRun:false,prepare:async()=>{},sleep:async()=>{},wiki:{getMaster:async()=>({source:current}),put:async s=>{writes++;current=s.replace(/^\*ぷろの&#12436;ぁ[^\r\n]+$/gm,l=>l+' [#e123456'+(++i)+']').replace(/\n+$/,'\n');}}});
+ assert.equal(writes,1);assert.equal(result.state,'verified');
 });

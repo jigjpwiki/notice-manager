@@ -3,7 +3,7 @@ import {jst} from './policy.js';
 import {stripLeadingBoxMarker} from './display-text.js';
 import {normalizeSchedule,scheduleTokens,hasTopSchedule,standardSchedule,isEvent} from './notice-schedule.js';
 const labels={OFFICIALNEWS:'公式',NEWS:'新着情報',EVENT:'イベント情報',SCHOOL:'学内イベント',MEDIA:'メディア情報',COLAB:'コラボイベント',GOODSLIMIT:'グッズ情報（期間限定）',GOODSNORMAL:'グッズ情報（常設）',OFFICIALSTREAMS:'公式配信',SCHEDULEDSTREAMS:'定期配信',FANBOX:'FANBOX',TALKPORT:'TalkPort',OTHER:'その他'};
-const names={PN:'ぷろのゔぁ',PD:'パレデミア学園',PP:'パレプロ',PS:'パレデミアソラリス',TB:'VTuber登龍門',JG:'jig.jp',OT:'その他'};
+const names={PN:'ぷろの&#12436;ぁ',PD:'パレデミア学園',PP:'パレプロ',PS:'パレデミアソラリス',TB:'VTuber登龍門',JG:'jig.jp',OT:'その他'};
 const boxColors={PN:'orange',TB:'red',PD:'brown',PS:'lime',PP:'plum',JG:'dodgerblue',OT:'gray'};
 export function extractTweetId(input){
   if(typeof input!=='string')return null;

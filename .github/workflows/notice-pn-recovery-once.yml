@@ -1,0 +1,39 @@
+name: Verify PN production fix and recover queue
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/notice-pn-recovery-once.yml']
+permissions:
+  contents: read
+concurrency:
+  group: notice-wiki-read
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      NOTICE_MANAGER_URL: ${{ vars.NOTICE_MANAGER_URL }}
+      NOTICE_SYNC_TOKEN: ${{ secrets.NOTICE_SYNC_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm test
+      - run: |
+          node --input-type=module <<'NODE'
+          const origin=process.env.NOTICE_MANAGER_URL,token=process.env.NOTICE_SYNC_TOKEN;
+          if(origin!=='https://jigwiki-notice-manager.jigjpwiki.workers.dev'||typeof token!=='string'||token.length<32)throw Error('configuration');
+          async function call(path,body){const r=await fetch(origin+'/internal/'+path,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(body),redirect:'manual',signal:AbortSignal.timeout(25000)});return {status:r.status,data:await r.json()};}
+          for(let i=0;i<12;i++){
+            const d=await call('verify-diagnostic',{runId:'46871881808'});
+            if(d.status!==200||d.data.version!==2){console.log('Awaiting fixed diagnostic',d.status);if(i===11)throw Error('deployment-required');await new Promise(r=>setTimeout(r,10000));continue;}
+            console.log('DIAGNOSTIC '+JSON.stringify({targetPresent:d.data.targetPresent,reconstructed:d.data.reconstructed,version:d.data.version,state:d.data.state,kind:d.data.kind}));
+            if(!d.data.targetPresent||d.data.kind!=='create')throw Error('target-not-verified');
+            const q=await call('recover',{});
+            console.log('RECOVERY '+JSON.stringify(q));
+            if(q.status!==200||!['recovered','clear'].includes(q.data.state))throw Error('recovery-held');
+            break;
+          }
+          NODE

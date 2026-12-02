@@ -1,8 +1,5 @@
 name: Verify production write format
 on:
-  push:
-    branches: [main]
-    paths: ['.github/workflows/notice-verify-diagnostic.yml']
   workflow_dispatch:
     inputs:
       run_id:
@@ -19,7 +16,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 4
     env:
-      DIAGNOSTIC_RUN_ID: ${{ inputs.run_id || '46871881808' }}
+      DIAGNOSTIC_RUN_ID: ${{ inputs.run_id }}
       NOTICE_MANAGER_URL: ${{ vars.NOTICE_MANAGER_URL }}
       NOTICE_SYNC_TOKEN: ${{ secrets.NOTICE_SYNC_TOKEN }}
     steps:
@@ -38,8 +35,6 @@ jobs:
             if(!r.ok)throw Error('diagnostic-'+r.status);
             const x=await r.json();
             console.log('DIAGNOSTIC '+JSON.stringify(x));
-            if(x.targetPresent===false&&!x.target){if(i===8)throw Error('diagnostic-version-not-deployed');await new Promise(r=>setTimeout(r,10000));continue;}
-            if(x.target==='candidate'&&!x.differences?.[0]?.heading){if(i===8)throw Error('diagnostic-version-not-deployed');await new Promise(r=>setTimeout(r,10000));continue;}
             break;
           }
           NODE
