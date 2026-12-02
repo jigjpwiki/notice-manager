@@ -2,6 +2,7 @@ import {evaluateSchedule} from './notice-schedule.js';
 import {parseMaster,BOXES} from './parser.js';
 import {fingerprint,hash,planOperation} from './operation.js';
 import {personNames} from './person-names.js';
+import {displayWikiText} from './display-text.js';
 // Avoid changing a box flag when it also controls personal/other listings.
 // Check the current page source; missing or indirect references are not considered safe.
 export function independentPersonReference(source){
@@ -27,7 +28,7 @@ export async function dailyPlan(source,{reader,now=Date.now(),limit=20}={}){
   const target=await fingerprint(p,n),kind=result.action==='delete'?'delete':'edit';
   const digest=await hash('daily:'+new Date(now+9*3600000).toISOString().slice(0,10)+':'+target+':'+result.action+':'+(result.desiredBoxTop??''));
   const operationId=[digest.slice(0,8),digest.slice(8,12),digest.slice(12,16),digest.slice(16,20),digest.slice(20,32)].join('-');
-  const input={operationId,kind,target,...(kind==='edit'?{flags:{BOXTOP:result.desiredBoxTop},...(result.schedule?{schedule:result.schedule}:{})}:{})};
+  const input={operationId,kind,target,label:displayWikiText(n.title),...(kind==='edit'?{flags:{BOXTOP:result.desiredBoxTop},...(result.schedule?{schedule:result.schedule}:{})}:{})};
   try{if(!(await planOperation(source,input)).changed)continue;}catch{counts.hold++;continue;}
   operations.push(input);counts[kind==='delete'?'delete':result.desiredBoxTop==='ON'?'show':'hide']++;
  }

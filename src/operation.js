@@ -18,7 +18,7 @@ export function normalizeOperation(input){
     return {operationId,kind,draft};
   }
   if(!hex(input.target))throw Error('invalid-target');
-  if(kind==='delete')return {operationId,kind,target:input.target};
+  if(kind==='delete')return {operationId,kind,target:input.target,...(typeof input.label==='string'&&input.label.trim()?{label:input.label.trim().slice(0,180)}:{})};
   const flags=input.flags??{};
   if(typeof flags!=='object'||Array.isArray(flags)||(!Object.keys(flags).length&&input.schedule===undefined&&input.content===undefined)||Object.entries(flags).some(([k,v])=>!['FRONT','BOXTOP'].includes(k)||!['ON','OFF'].includes(v)))throw Error('invalid-flags');
   return {operationId,kind,target:input.target,flags:Object.fromEntries(Object.entries(flags).sort()),...(input.content===undefined?{}:{content:normalizeContent(input.content)}),...(typeof input.label==='string'?{label:input.label.slice(0,180)}:{}),...(input.schedule===undefined?{}:{schedule:normalizeSchedule(input.schedule)})};

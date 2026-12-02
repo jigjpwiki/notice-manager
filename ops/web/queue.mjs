@@ -1,3 +1,4 @@
+import {parseMaster} from '../../src/parser.js';
 import {enabled,flagStatus} from './flags.mjs';
 import {normalizeOperation,validId,hash} from '../../src/operation.js';
 import {reconcileJournal,diagnoseCreation} from '../../src/write-verification.js';
@@ -6,7 +7,19 @@ const ACTIVE=new Set(['accepted','dispatching','queued','running']);
 const TERMINAL=new Set(['validated','verified','conflict','failed','write_unverified']);
 const MIN=60000,MAX_PENDING=50;
 const response=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store'}});
-const publicRecord=o=>({operationId:o.operationId,kind:o.input.kind,title:o.input.draft?.title??o.input.label??(o.input.kind==='delete'?'掲載終了':'編集'),state:o.state,durablyAccepted:true,createdAt:o.createdAt,updatedAt:o.updatedAt,runId:o.runId??null,dryRun:o.dryRun,reason:o.reason??null});
+// Deleted notices are no longer in the master. Recover the title from the
+// saved pre-write sections, including records made before labels were retained.
+function deletedTitle(o){
+ try{
+  const patches=o.journal?.patches;
+  if(Array.isArray(patches)&&patches.length&&patches.every(p=>typeof p.before==='string'&&p.before&&p.after==='')){
+   const parsed=parseMaster([...patches].sort((a,b)=>a.start-b.start).map(p=>p.before).join('\n\n'));
+   if(!parsed.unknown.length&&parsed.notices.length===1&&!parsed.notices[0].issues.length&&parsed.notices[0].sections.length===patches.length)return parsed.notices[0].title;
+  }
+ }catch{/* fallback to label; never infer another notice */}
+ return o.input.label||'タイトル不明';
+}
+const publicRecord=o=>({operationId:o.operationId,kind:o.input.kind,title:o.input.kind==='delete'?deletedTitle(o):o.input.draft?.title??o.input.label??'編集',state:o.state,durablyAccepted:true,createdAt:o.createdAt,updatedAt:o.updatedAt,runId:o.runId??null,dryRun:o.dryRun,reason:o.reason??null});
 export class NoticeQueue {
   constructor(ctx,env){this.ctx=ctx;this.env=env;this.s=ctx.storage;this.reader=createWikiReader({env,cacheMs:60000});this.recoveryReader=createWikiReader({env,cacheMs:0});this.recoveryFlight=null;this.recoveryAttemptAt=0;}
   lock(fn){return this.ctx.blockConcurrencyWhile(fn);}
@@ -19,7 +32,11 @@ export class NoticeQueue {
     return this.lock(async()=>{
       const existing=await this.get(input.operationId);
       if(existing){
-        if(existing.owner!==owner||existing.digest!==digest)return response({error:'idempotency-conflict'},409);
+        if(existing.owner!==owner)return response({error:'idempotency-conflict'},409);
+        if(existing.digest!==digest){
+          const {label,...legacy}=input;
+          if(input.kind!=='delete'||existing.input.kind!=='delete'||existing.input.label!==undefined||await hash(JSON.stringify(legacy))!==existing.digest)return response({error:'idempotency-conflict'},409);
+        }
         if(ACTIVE.has(existing.state))await this.wake();
         return response(publicRecord(existing),202);
       }

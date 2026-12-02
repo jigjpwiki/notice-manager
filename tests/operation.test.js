@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs';
 import {normalizeOperation,planOperation,fingerprint,hash} from '../src/operation.js';
 import {parseMaster} from '../src/parser.js';
 import {generateNotice} from '../src/templates.js';
+import {displayWikiText} from '../src/display-text.js';
 import {verifyWrite,reconcileJournal,verifyCreationBoundary,diagnoseCreation} from '../src/write-verification.js';
 import {executeOperation} from '../src/execute-operation.js';
 import {NoticeQueue} from '../ops/web/queue.mjs';
@@ -153,4 +154,33 @@ test('new PN registration verifies correctly after server normalization and only
  let current=source,writes=0,i=0;
  const result=await executeOperation({input:pn,dryRun:false,prepare:async()=>{},sleep:async()=>{},wiki:{getMaster:async()=>({source:current}),put:async s=>{writes++;current=s.replace(/^\*ぷろの&#12436;ぁ[^\r\n]+$/gm,l=>l+' [#e123456'+(++i)+']').replace(/\n+$/,'\n');}}});
  assert.equal(writes,1);assert.equal(result.state,'verified');
+});
+
+test('delete history retains title at acceptance and restores the real title from the journal',async()=>{
+ const created=await planOperation(source,{...input,draft:{...input.draft,title:'テスト00202'}});
+ const parsed=parseMaster(created.after),n=parsed.notices.find(n=>n.tweetIds.includes('999999999999'));
+ const target=await fingerprint(parsed,n),del=normalizeOperation({operationId:id,kind:'delete',target,label:'テスト00202'});
+ assert.equal(del.label,'テスト00202');
+ const s=storage(),env={SUBMISSIONS_ENABLED:'true',WIKI_WRITE_ENABLED:'true',GITHUB_TOKEN:'fake',SYNC_TOKEN:'x'.repeat(32)},q=new NoticeQueue({storage:s,blockConcurrencyWhile:fn=>fn()},env);
+ const receipt=await q.accept(del,'a','a'.repeat(64));assert.equal((await receipt.json()).title,'テスト00202');
+ await q.next();await q.internal('/claim',{operationId:id,runId:'123'});
+ const plan=await planOperation(created.after,del);
+ assert.equal((await q.internal('/prepare',{operationId:id,runId:'123',journal:{beforeHash:plan.beforeHash,afterHash:plan.afterHash,patches:plan.patches}})).status,200);
+ await q.internal('/finish',{operationId:id,runId:'123',state:'verified',reason:'verified'});
+ assert.equal(displayWikiText((await (await q.list('a')).json())[0].title),'テスト00202');
+ const record=await q.get(id);delete record.input.label;await s.put('op:'+id,record);
+ assert.equal(displayWikiText((await (await q.list('a')).json())[0].title),'テスト00202');
+ assert.equal((await (await q.list('b')).json()).length,0);
+});
+test('legacy deletion without a journal shows unknown title, never a guessed match',async()=>{
+ const s=storage(),q=new NoticeQueue({storage:s,blockConcurrencyWhile:fn=>fn()},{});
+ await s.put('op:'+id,{operationId:id,input:{kind:'delete',target:'a'.repeat(64)},owner:'a',state:'validated'});
+ assert.equal((await (await q.list('a')).json())[0].title,'タイトル不明');
+});
+test('old deletion idempotency survives optional label retention',async()=>{
+ const s=storage(),q=new NoticeQueue({storage:s,blockConcurrencyWhile:fn=>fn()},{SUBMISSIONS_ENABLED:'true',GITHUB_TOKEN:'fake',SYNC_TOKEN:'x'.repeat(32)});
+ const legacy={operationId:id,kind:'delete',target:'a'.repeat(64)};
+ await q.accept(legacy,'a','a'.repeat(64));
+ assert.equal((await q.accept({...legacy,label:'タイトル'},'a','a'.repeat(64))).status,202);
+ assert.equal((await q.accept({...legacy,target:'b'.repeat(64),label:'タイトル'},'a','a'.repeat(64))).status,409);
 });
