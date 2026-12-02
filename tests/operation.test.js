@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {normalizeOperation,planOperation,fingerprint} from '../src/operation.js';
+import {normalizeOperation,planOperation,fingerprint,hash} from '../src/operation.js';
 import {parseMaster} from '../src/parser.js';
 import {verifyWrite,reconcileJournal,verifyCreationBoundary,diagnoseCreation} from '../src/write-verification.js';
 import {executeOperation} from '../src/execute-operation.js';
@@ -117,4 +117,16 @@ test('unexpected content changes remain blocked, even when target exists',async(
  let current=source,writes=0;
  const result=await executeOperation({input,dryRun:false,prepare:async()=>{},sleep:async()=>{},wiki:{getMaster:async()=>({source:current}),put:async s=>{writes++;current=s.replace('保持するコメント','改変');}}});
  assert.equal(writes,1);assert.equal(result.state,'write_unverified');
+});
+
+test('production regression 46869246174: two new anchors and two EOF newlines reduced to one',async()=>{
+ const plan=await planOperation(source,input);
+ const after=plan.after.replace(/\n+$/,'')+'\n\n';
+ const expected={...plan,after,afterHash:await hash(after)};
+ let n=0;
+ const actual=after.replace(/^\*パレデミア学園新着情報 &null\{[^\r\n]+\};$/gm,l=>l+' [#c123456'+(++n)+']').replace(/\n+$/,'\n');
+ assert.equal(n,2);
+ assert.equal(actual.length-after.length,23);
+ assert.equal(await verifyWrite(actual,expected),'verified-wiki-format');
+ assert.equal(await verifyWrite(actual.replace('別告知','改変'),expected),null);
 });
