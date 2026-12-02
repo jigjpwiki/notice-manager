@@ -1,0 +1,33 @@
+name: Read current Wiki notice headings
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/notice-live-heading-inspect.yml']
+permissions:
+  contents: read
+concurrency:
+  group: notice-wiki-read
+  cancel-in-progress: false
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    env:
+      WIKI_PASSWORD: ${{ secrets.WIKI_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          node --input-type=module <<'NODE'
+          import {createWikiReader} from './src/wiki.js';
+          import {parseMaster} from './src/parser.js';
+          import {generateNotice} from './src/templates.js';
+          const {source}=await createWikiReader({cacheMs:0}).getMaster();
+          const parsed=parseMaster(source);
+          console.log('LENGTH '+source.length);
+          for(const n of parsed.notices.slice(-5)){
+            console.log('HEADINGS '+JSON.stringify({box:n.box,type:n.type,issues:n.issues,sections:n.sections.map(i=>{const s=parsed.sections[i];return {heading:s.raw.split(/\r?\n/)[0],length:s.raw.split(/\r?\n/)[0].length,category:s.category,tags:s.tags};})}));
+          }
+          NODE
