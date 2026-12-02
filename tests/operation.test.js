@@ -254,3 +254,12 @@ test('transient automatic recovery has a persistent three-attempt limit',async()
  }
  assert.equal(reads,3);assert.equal(await s.get('blocked'),id);assert.equal((await s.get('auto-recovery')).stopped,true);
 });
+
+test('automatic recovery never treats unchanged Wiki as proof a lost PUT did not apply',async()=>{
+ const p=await planOperation(source,input),s=storage(),q=new NoticeQueue({storage:s,blockConcurrencyWhile:fn=>fn()},{});
+ await s.put({['op:'+id]:{operationId:id,input,state:'write_unverified',journal:{beforeHash:p.beforeHash,afterHash:p.afterHash,patches:p.patches}},blocked:id,pending:[]});
+ q.recoveryReader={getMaster:async()=>({source})};
+ await q.alarm();
+ assert.equal(await s.get('blocked'),id);assert.equal((await q.get(id)).state,'write_unverified');
+ assert.equal((await s.get('auto-recovery')).stopped,true);
+});
