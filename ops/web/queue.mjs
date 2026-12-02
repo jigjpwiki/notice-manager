@@ -139,11 +139,11 @@ export class NoticeQueue {
         if(pending[0]!==o.operationId||!['dispatching','queued'].includes(o.state)||await this.s.get('blocked'))return response({claimed:false});
         await this.wake(12*MIN);
         o.state='running';o.runId=body.runId;o.deadline=Date.now()+12*MIN;await this.save(o);
-        return response({claimed:true,input:o.input,automatic:o.automatic===true,dryRun:o.dryRun||!enabled(this.env.WIKI_WRITE_ENABLED)||(o.automatic&&!enabled(this.env.DAILY_WRITE_ENABLED))});
+        return response({claimed:true,input:o.input,automatic:o.automatic===true,dryRun:o.dryRun!==false||!enabled(this.env.WIKI_WRITE_ENABLED)||(o.automatic===true&&!enabled(this.env.DAILY_WRITE_ENABLED))});
       }
       if(o.state!=='running'||o.runId!==body.runId)return response({error:'not-claimed'},409);
       if(path==='/prepare'){
-        if(o.dryRun||!enabled(this.env.WIKI_WRITE_ENABLED)||(o.automatic&&!enabled(this.env.DAILY_WRITE_ENABLED))||o.journal)return response({error:'write-disabled-or-prepared'},409);
+        if(o.dryRun!==false||!enabled(this.env.WIKI_WRITE_ENABLED)||(o.automatic===true&&!enabled(this.env.DAILY_WRITE_ENABLED))||o.journal)return response({error:'write-disabled-or-prepared'},409);
         const j=body.journal;
         if(!j||!['beforeHash','afterHash'].every(k=>typeof j[k]==='string'&&/^[0-9a-f]{64}$/.test(j[k]))||!Array.isArray(j.patches)||!j.patches.length||JSON.stringify(j).length>60000)return response({error:'invalid-journal'},400);
         o.journal=j;await this.save(o);return response({prepared:true});

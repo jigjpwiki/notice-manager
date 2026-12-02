@@ -77,3 +77,18 @@ test('Cloudflare JSON boolean and text flags have identical explicit enable sema
  env.WIKI_WRITE_ENABLED=false;
  assert.equal((await q.internal('/prepare',{operationId:id,runId:'123'})).status,409);
 });
+
+test('manual production claim serializes explicit false even with daily writes disabled',async()=>{
+ const s=storage(),env={SUBMISSIONS_ENABLED:'true',WIKI_WRITE_ENABLED:'true',DAILY_WRITE_ENABLED:'false',GITHUB_TOKEN:'fake',SYNC_TOKEN:'x'.repeat(32)},q=new NoticeQueue({storage:s,blockConcurrencyWhile:fn=>fn()},env);
+ assert.equal((await q.accept(input,'a','a'.repeat(64))).status,202);
+ await q.next();
+ const c=await (await q.internal('/claim',{operationId:id,runId:'123'})).json();
+ assert.equal(c.claimed,true);assert.equal(c.automatic,false);assert.equal(c.dryRun,false);
+ const p=await planOperation(source,input);
+ assert.equal((await q.internal('/prepare',{operationId:id,runId:'123',journal:{beforeHash:p.beforeHash,afterHash:p.afterHash,patches:p.patches}})).status,200);
+});
+test('queued dry run cannot become a live write after enabling production',async()=>{
+ const s=storage(),env={SUBMISSIONS_ENABLED:'true',WIKI_WRITE_ENABLED:'false',GITHUB_TOKEN:'fake',SYNC_TOKEN:'x'.repeat(32)},q=new NoticeQueue({storage:s,blockConcurrencyWhile:fn=>fn()},env);
+ await q.accept(input,'a','a'.repeat(64));env.WIKI_WRITE_ENABLED='true';await q.next();
+ const c=await (await q.internal('/claim',{operationId:id,runId:'123'})).json();assert.equal(c.dryRun,true);
+});

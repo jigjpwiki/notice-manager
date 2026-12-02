@@ -40,3 +40,5 @@
 
 ### 2026-12-02 設定値の型
 CloudflareのText文字列 true とJSON真偽値 true の両方を厳密に許容する。false/未設定/その他は有効扱いしない。Worker・DOの受付、claim、prepare、日次チェックで統一。認証済み /internal/config-status で型・有効判定のみ取得し、秘密値や操作内容は返さない。既に検証モードで受付された操作は本番に昇格させない。
+
+原因特定: claim時の `o.dryRun || ... || (o.automatic && ...)` は手動操作にautomaticがない場合undefinedになりJSONからdryRunが消失。runnerはdryRun!==falseで安全側の検証モードとなった。明示booleanで判定することで修正。日次OFFと手動ONの組み合わせを回帰テストに追加。
