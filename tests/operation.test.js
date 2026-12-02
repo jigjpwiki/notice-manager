@@ -4,7 +4,8 @@ import {readFileSync} from 'node:fs';
 import {normalizeOperation,planOperation,fingerprint,hash} from '../src/operation.js';
 import {parseMaster} from '../src/parser.js';
 import {generateNotice} from '../src/templates.js';
-import {displayWikiText} from '../src/display-text.js';
+import {displayWikiText,decodePlainTitleEntities} from '../src/display-text.js';
+import {editableContent} from '../src/content-edit.js';
 import {verifyWrite,reconcileJournal,verifyCreationBoundary,diagnoseCreation} from '../src/write-verification.js';
 import {executeOperation} from '../src/execute-operation.js';
 import {NoticeQueue} from '../ops/web/queue.mjs';
@@ -183,4 +184,31 @@ test('old deletion idempotency survives optional label retention',async()=>{
  await q.accept(legacy,'a','a'.repeat(64));
  assert.equal((await q.accept({...legacy,label:'タイトル'},'a','a'.repeat(64))).status,202);
  assert.equal((await q.accept({...legacy,target:'b'.repeat(64),label:'タイトル'},'a','a'.repeat(64))).status,409);
+});
+
+test('production regression 46894767854: four title heart entities, two anchors, final newline',async()=>{
+ const event={...input,draft:{...input.draft,box:'PP',type:'EVENT',title:'Palette Project PRESENTS「Sweet♡Canvas」2027年2月14日開催',announcedAt:'2026-11-17',schedule:{hideAt:'2026-11-24T00:00:00',showAt:'2027-02-07T18:00:00',deleteAt:'2027-02-22T23:59:59'}}};
+ const plan=await planOperation(source,event),after=plan.after.replace(/\n+$/,'')+'\n\n',expected={...plan,after,afterHash:await hash(after)};
+ let n=0;const actual=after.replaceAll('♡','&#9825;').replace(/^\*パレプロイベント情報 &null\{[^\r\n]+\};$/gm,l=>l+' [#f123456'+(++n)+']').replace(/\n+$/,'\n');
+ assert.equal(n,2);assert.equal(actual.length-after.length,47);
+ assert.equal(await verifyWrite(actual,expected),'verified-wiki-format');
+ assert.deepEqual(await reconcileJournal(actual,plan,'create'),{state:'verified',reason:'recovered-target-present'});
+ const p=parseMaster(actual),notice=p.notices.find(x=>x.tweetIds.includes('999999999999'));
+ assert.equal(editableContent(p,notice).title,event.draft.title);
+ const edited=await planOperation(actual,{kind:'edit',target:await fingerprint(p,notice),flags:{},content:{title:'Sweet☆Canvas'}});
+ const encoded=edited.after.replaceAll('☆','&#9734;');
+ assert.equal(await verifyWrite(encoded,edited),'verified-wiki-format');
+ assert.equal(await verifyWrite(actual.replaceAll('&#9825;','&#9829;'),expected),null);
+ assert.equal(await verifyWrite(actual.replace('TOPSHOW:2027-02-07','TOPSHOW:2027-02-08'),expected),null);
+ assert.equal(await verifyWrite(actual.replace('保持するコメント','改変'),expected),null);
+ assert.equal(await verifyWrite(actual.replace('#twitter_tweet(999999999999)','#twitter_tweet(999999999998)'),expected),null);
+ // A caption without the same body title is not normalized.
+ assert.equal(await verifyWrite(actual.replace('Sweet&#9825;Canvas','Sweet♡Canvas'),expected),null);
+});
+test('title entity normalization covers other visible characters but not ASCII markup or identifiers',async()=>{
+ assert.equal(decodePlainTitleEntities('&#9734;&#x1F338;&#12436;'),'☆🌸ゔ');
+ assert.equal(decodePlainTitleEntities('&#38;&#60;&#10;&#8205;'),'&#38;&#60;&#10;&#8205;');
+ const p=await planOperation(source,{...input,draft:{...input.draft,title:'春🌸☆告知',persons:['花♡']}}),actual=p.after.replaceAll('春🌸☆告知','春&#127800;&#9734;告知');
+ assert.equal(await verifyWrite(actual,p),'verified-wiki-format');
+ assert.equal(await verifyWrite(actual.replaceAll('PERSON:花♡','PERSON:花&#9825;'),p),null);
 });

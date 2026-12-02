@@ -1,6 +1,6 @@
 import {jst} from './policy.js';
 import {extractTweetId} from './templates.js';
-import {stripLeadingBoxMarker} from './display-text.js';
+import {stripLeadingBoxMarker,decodePlainTitleEntities} from './display-text.js';
 import {personName,personNames} from './person-names.js';
 const textOK=v=>typeof v==='string'&&v.trim()&&v.length<=180&&!/[\r\n{}[\]&*#|<>;,()]/.test(v)&&!/^(?:CENTER|LEFT|RIGHT|SIZE|COLOR|BGCOLOR):/i.test(v.trim());
 const dateOK=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&jst(v)!==null;
@@ -23,8 +23,9 @@ function titleParts(raw){
  if(d){suffix=d[0];rest=rest.slice(0,-d[0].length);}
  const c=rest.match(/\s*&size\([^)]*\)\{（あと&countdown\([^)]*\)\{(?:&color\([^)]*\)\{[^{}]*\};|[^{}])*?\};(?:\};）|）\};|）)$/);
  if(c){suffix=c[0]+suffix;rest=rest.slice(0,-c[0].length);}
- if(!textOK(rest))return null;
- return {prefix,text:rest,suffix};
+ const text=decodePlainTitleEntities(rest);
+ if(!textOK(text))return null;
+ return {prefix,text,suffix};
 }
 function titleCanEdit(parts,n){
  if(!titleParts(n.title))return false;

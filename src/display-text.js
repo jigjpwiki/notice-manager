@@ -21,3 +21,14 @@ export function displayWikiText(value){
  s=s.replace(/^(?:(?:CENTER|LEFT|RIGHT):)+/i,'').replace(/''+/g,'');
  return stripLeadingBoxMarker(s);
 }
+
+// Only non-ASCII visible Unicode characters, not ASCII Wiki delimiters,
+// control characters, whitespace or invisible formatting characters.
+export function decodePlainTitleEntities(value){
+ return String(value??'').replace(/&#(x[0-9a-f]+|\d+);/gi,(whole,n)=>{
+  const cp=n[0].toLowerCase()==='x'?parseInt(n.slice(1),16):Number(n);
+  if(!Number.isInteger(cp)||cp<0xa0||cp>0x10ffff||cp>=0xd800&&cp<=0xdfff)return whole;
+  const ch=String.fromCodePoint(cp);
+  return /^[\p{L}\p{M}\p{N}\p{P}\p{S}]$/u.test(ch)?ch:whole;
+ });
+}

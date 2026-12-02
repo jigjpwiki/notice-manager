@@ -1,3 +1,4 @@
+import {decodePlainTitleEntities} from './display-text.js';
 import {hash} from './operation.js';
 import {parseMaster} from './parser.js';
 const anchor=/[ \t]+\[#([a-zA-Z0-9_-]+)\][ \t]*$/;
@@ -21,7 +22,32 @@ export function stripNewAnchors(actual,expected){
 // The production API stores the hiragana VU in the PN category as a decimal entity.
  // Canonicalize only this known category prefix, never PERSON tags, title, or body.
 const normalizePNCategory=s=>s.replace(/^(\*ぷろの)ゔ(ぁ[^\r\n]* &null\{[^}\r\n]*\bBOX:PN(?=\s|})[^}\r\n]*\};(?:[ \t]+\[#[a-zA-Z0-9_-]+\])?[ \t]*)$/gm,'$1&#12436;$2');
-const normalizePage=s=>normalizePNCategory(s.replace(/\r\n/g,'\n').replace(/\n+$/,''));
+// A title is eligible only when the fold caption is repeated verbatim on
+// the next line. Preserve all markup, date/countdown fields and identifiers.
+// Numeric references must decode to the same non-ASCII visible character.
+function normalizeDisplayTitle(raw){
+ const prefix=raw.match(/^(?:&color\([^)\n]*\)\{(?:&#(?:\d+|x[0-9a-f]+);|[◼■●◆★\uFE0E\uFE0F])+\};[ \t]*|[◼■●◆★][\uFE0E\uFE0F]?[ \t]*)/i)?.[0]??'';
+ let rest=raw.slice(prefix.length),suffix='';
+ const d=rest.match(/&new\(nodate\)\{\d{4}-\d{1,2}-\d{1,2}\};$/);
+ if(d){suffix=d[0];rest=rest.slice(0,-d[0].length);}
+ const c=rest.match(/[ \t]*&size\([^)]*\)\{（あと&countdown\([^)]*\)\{(?:&color\([^)]*\)\{[^{}]*\};|[^{}])*?\};(?:\};）|）\};|）)$/);
+ if(c){suffix=c[0]+suffix;rest=rest.slice(0,-c[0].length);}
+ const text=decodePlainTitleEntities(rest);
+ if(!text.trim()||/[\r\n{}[\]&*#|<>;,()]/.test(text)||/^(?:CENTER|LEFT|RIGHT|SIZE|COLOR|BGCOLOR):/i.test(text.trim()))return raw;
+ return prefix+text+suffix;
+}
+function normalizeMirroredTitles(source){
+ const lines=source.split('\n');
+ for(let i=1;i+1<lines.length;i++){
+  if(!/^\*(?!\*)[^\r\n]*&null\{[^{}]*\};/.test(lines[i-1]))continue;
+  const m=lines[i].match(/^#fold\((.*),(open|close)\)\{\{$/);
+  if(!m||lines[i+1]!==m[1])continue;
+  const next=normalizeDisplayTitle(m[1]);
+  lines[i]='#fold('+next+','+m[2]+'){{';lines[i+1]=next;i++;
+ }
+ return lines.join('\n');
+}
+const normalizePage=s=>normalizeMirroredTitles(normalizePNCategory(s.replace(/\r\n/g,'\n').replace(/\n+$/,'')));
 function stripPageAnchors(actual,expected){
  const a=normalizePage(actual).split('\n'),e=normalizePage(expected).split('\n');
  if(a.length!==e.length)return null;
@@ -79,7 +105,7 @@ export function verifyCreationBoundary(actual,before,journal){
 // removing only the known inserted sections plus their boundary newlines.
 // The saved beforeHash prevents a guessed reconstruction from being accepted.
 export async function diagnoseCreation(actual,journal){
- const m=creationMatch(actual,journal);if(!m)return {version:2,targetPresent:false,reconstructed:false,...inspectTarget(actual,journal)};
+ const m=creationMatch(actual,journal);if(!m)return {version:3,targetPresent:false,reconstructed:false,...inspectTarget(actual,journal)};
  const {patch:p,start,end}=m;
  const head=actual.slice(0,start),tail=actual.slice(end);
  const left=head.replace(/(?:\r?\n)+$/,''),right=tail.replace(/^(?:\r?\n)+/,'');
@@ -93,11 +119,11 @@ export async function diagnoseCreation(actual,journal){
     if(await hash(original)!==journal.beforeHash)continue;
     const planned=original.slice(0,p.start)+p.after+original.slice(p.end);
     if(await hash(planned)!==journal.afterHash)continue;
-    return {version:2,targetPresent:true,reconstructed:true,oldExact:await hash(actual)===journal.afterHash,oldAnchors:stripNewAnchors(actual,planned)===planned,newFull:await verifyWrite(actual,{after:planned,afterHash:journal.afterHash}),boundary:verifyCreationBoundary(actual,original,journal),plannedLength:planned.length,actualLength:actual.length,plannedFinalNewlines:planned.match(/(?:\r?\n)+$/)?.[0].length??0,actualFinalNewlines:actual.match(/(?:\r?\n)+$/)?.[0].length??0};
+    return {version:3,targetPresent:true,reconstructed:true,oldExact:await hash(actual)===journal.afterHash,oldAnchors:stripNewAnchors(actual,planned)===planned,newFull:await verifyWrite(actual,{after:planned,afterHash:journal.afterHash}),boundary:verifyCreationBoundary(actual,original,journal),plannedLength:planned.length,actualLength:actual.length,plannedFinalNewlines:planned.match(/(?:\r?\n)+$/)?.[0].length??0,actualFinalNewlines:actual.match(/(?:\r?\n)+$/)?.[0].length??0};
    }
   }
  }
- return {version:2,targetPresent:true,reconstructed:false,...inspectTarget(actual,journal)};
+ return {version:3,targetPresent:true,reconstructed:false,...inspectTarget(actual,journal)};
 }
 // Recovery never writes to Wiki or replays the original operation.
 // A full-source hash is preferred. For a creation, an exact, unique inserted fragment

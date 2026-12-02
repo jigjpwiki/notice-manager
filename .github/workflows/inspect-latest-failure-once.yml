@@ -1,4 +1,4 @@
-name: Inspect failed notice operation 46894767854
+name: Verify latest title fix and recover queue
 on:
   push:
     branches: [main]
@@ -9,11 +9,10 @@ concurrency:
   group: notice-wiki-read
   cancel-in-progress: false
 jobs:
-  inspect:
+  verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 5
     env:
-      WIKI_PASSWORD: ${{ secrets.WIKI_PASSWORD }}
       NOTICE_MANAGER_URL: ${{ vars.NOTICE_MANAGER_URL }}
       NOTICE_SYNC_TOKEN: ${{ secrets.NOTICE_SYNC_TOKEN }}
     steps:
@@ -21,17 +20,23 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - run: npm test
       - run: |
           node --input-type=module <<'NODE'
-          import {createWikiReader} from './src/wiki.js';
-          const {source}=await createWikiReader({cacheMs:0}).getMaster();
-          const lines=source.split(/\r?\n/);
-          for(let i=0;i<lines.length;i++)if(/^\*.*\[#(?:e7bb46a3|p54d43eb)\]$/.test(lines[i])){
-            console.log('PUBLIC_TITLE '+JSON.stringify({heading:lines[i],fold:lines[i+1],body:lines[i+2],entities:[...lines[i+2].matchAll(/&#(\d+);/g)].map(m=>({entity:m[0],char:String.fromCodePoint(Number(m[1]))}))}));
-          }
           const origin=process.env.NOTICE_MANAGER_URL,token=process.env.NOTICE_SYNC_TOKEN;
           if(origin!=='https://jigwiki-notice-manager.jigjpwiki.workers.dev'||typeof token!=='string'||token.length<32)throw Error('configuration');
           async function call(path,body){const r=await fetch(origin+'/internal/'+path,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(body),redirect:'manual',signal:AbortSignal.timeout(25000)});return {status:r.status,data:await r.json()};}
-          console.log('CONFIG '+JSON.stringify(await call('config-status',{})));
-          console.log('DIAGNOSTIC '+JSON.stringify(await call('verify-diagnostic',{runId:'46894767854'})));
+          for(let i=0;i<10;i++){
+            const d=await call('verify-diagnostic',{runId:'46894767854'});
+            if(d.status!==200||d.data.version!==3){console.log('Diagnostic version not deployed',d.status,d.data.version);if(i===9)throw Error('deployment-required');await new Promise(r=>setTimeout(r,10000));continue;}
+            console.log('DIAGNOSTIC '+JSON.stringify({targetPresent:d.data.targetPresent,reconstructed:d.data.reconstructed,newFull:d.data.newFull,boundary:d.data.boundary,version:d.data.version,state:d.data.state,kind:d.data.kind}));
+            if(!d.data.targetPresent||d.data.kind!=='create')throw Error('target-not-verified');
+            const q=await call('recover',{});
+            console.log('RECOVERY '+JSON.stringify(q));
+            if(q.status!==200||!['recovered','clear'].includes(q.data.state))throw Error('recovery-held');
+            const state=await call('config-status',{});
+            console.log('CONFIG '+JSON.stringify(state));
+            if(state.status!==200||state.data.queue?.blocked!==false)throw Error('queue-blocked');
+            break;
+          }
           NODE
