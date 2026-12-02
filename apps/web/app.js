@@ -169,7 +169,8 @@ function syncPersonOptions(){
 $('draftBox').addEventListener('change',()=>{const field=$('personInput');if(field.value){field.value='';$('draftError').textContent='所属を変更したため、対象ライバーの選択をリセットしました。';}syncPersonOptions();});
 $('personInput').addEventListener('input',syncPersonOptions);
 function fullScheduleDate(value){return value.length===16?value+':00':value;}
-function syncDraftFields(){syncPersonOptions();const type=draftForm.elements.namedItem('type').value,limited=type==='GOODSLIMIT',mode=draftForm.elements.namedItem('topMode'),enabled=draftForm.elements.namedItem('boxTop').checked;if(!enabled||isContinuousType(type))mode.value='CONTINUOUS';mode.disabled=!enabled;$('eventStartLabel').hidden=!isEvent(type)||mode.value!=='WEEKLY';$('draftHideLabel').hidden=$('draftShowLabel').hidden=mode.value!=='MANUAL';$('saleEndLabel').hidden=!limited;draftForm.elements.namedItem('saleEndAt').required=limited;}
+let previousDraftType=null;
+function syncDraftFields(){syncPersonOptions();const type=draftForm.elements.namedItem('type').value,limited=type==='GOODSLIMIT',mode=draftForm.elements.namedItem('topMode'),enabled=draftForm.elements.namedItem('boxTop').checked;if(isContinuousType(type))mode.value='CONTINUOUS';else if(previousDraftType!==null&&isContinuousType(previousDraftType))mode.value='WEEKLY';previousDraftType=type;mode.disabled=!enabled;$('eventStartLabel').hidden=!enabled||!isEvent(type)||mode.value!=='WEEKLY';draftForm.elements.namedItem('eventStartAt').required=enabled&&isEvent(type)&&mode.value==='WEEKLY';$('draftHideLabel').hidden=$('draftShowLabel').hidden=mode.value!=='MANUAL';$('saleEndLabel').hidden=!limited;draftForm.elements.namedItem('saleEndAt').required=limited;}
 draftForm.elements.namedItem('topMode').addEventListener('change',syncDraftFields);draftForm.elements.namedItem('boxTop').addEventListener('change',syncDraftFields);
 draftForm.elements.namedItem('type').addEventListener('change',syncDraftFields);syncDraftFields();
 $('draftForm').addEventListener('submit',e=>{
@@ -243,7 +244,7 @@ async function checkReceipt(){
 $('checkReceipt').onclick=checkReceipt;
 function resetReceipt(){receiptComplete=false;receiptId=null;formSubmit.disabled=false;$('confirmChange').disabled=false;$('receipt').hidden=true;$('changePanel').hidden=true;changeOperation=null;}
 $('retryEditor').onclick=()=>{if(!pending&&!busy)openEditor(receiptOrigin);};
-function clearDraft(){draftForm.reset();dateField.value=parts;syncDraftFields();$('output').value='';$('draftError').textContent='';}
+function clearDraft(){draftForm.reset();previousDraftType=null;dateField.value=parts;syncDraftFields();$('output').value='';$('draftError').textContent='';}
 $('nextDraft').onclick=()=>{resetReceipt();clearDraft();openEditor('draft');};
 $('backList').onclick=()=>{clearDraft();closeEditor();tab('list');loadWiki();};
 $('confirmChange').onclick=()=>{if(changeOperation)submitOperation(changeOperation);};
