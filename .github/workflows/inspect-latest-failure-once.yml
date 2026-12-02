@@ -13,14 +13,22 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 3
     env:
+      WIKI_PASSWORD: ${{ secrets.WIKI_PASSWORD }}
       NOTICE_MANAGER_URL: ${{ vars.NOTICE_MANAGER_URL }}
       NOTICE_SYNC_TOKEN: ${{ secrets.NOTICE_SYNC_TOKEN }}
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
       - run: |
           node --input-type=module <<'NODE'
+          import {createWikiReader} from './src/wiki.js';
+          const {source}=await createWikiReader({cacheMs:0}).getMaster();
+          const lines=source.split(/\r?\n/);
+          for(let i=0;i<lines.length;i++)if(/^\*.*\[#(?:e7bb46a3|p54d43eb)\]$/.test(lines[i])){
+            console.log('PUBLIC_TITLE '+JSON.stringify({heading:lines[i],fold:lines[i+1],body:lines[i+2],entities:[...lines[i+2].matchAll(/&#(\d+);/g)].map(m=>({entity:m[0],char:String.fromCodePoint(Number(m[1]))}))}));
+          }
           const origin=process.env.NOTICE_MANAGER_URL,token=process.env.NOTICE_SYNC_TOKEN;
           if(origin!=='https://jigwiki-notice-manager.jigjpwiki.workers.dev'||typeof token!=='string'||token.length<32)throw Error('configuration');
           async function call(path,body){const r=await fetch(origin+'/internal/'+path,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(body),redirect:'manual',signal:AbortSignal.timeout(25000)});return {status:r.status,data:await r.json()};}
