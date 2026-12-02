@@ -256,10 +256,10 @@ async function refreshHistory(){
     const active=entries.filter(x=>['accepted','dispatching','queued','running'].includes(x.state)).length;$('historyPending').hidden=!active;$('historyPending').textContent=String(active);
     $('historyRows').replaceChildren(...entries.map(item=>{const tr=el('tr'),state=el('td'),pill=el('span',historyLabel(item));pill.className='tableState '+item.state;state.append(pill);tr.append(el('td',displayWikiText(item.title)),el('td',({create:'新規登録',edit:'編集',delete:'削除'})[item.kind]??item.kind),state,el('td',new Date(item.updatedAt).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})));return tr;}));
     $('historyMessage').textContent=entries.length?'':'操作履歴はまだありません。';
-    const current=entries.find(x=>x.operationId===receiptId);if(current&&dialog.open&&editorView==='receipt'&&receiptComplete&&!busy){$('receiptTitle').textContent=historyLabel(current);$('receiptMessage').textContent=current.state==='validated'?'検証が完了しました。Wikiは変更していません。':'受付済みです。このページは閉じて大丈夫です。';}
+    const current=entries.find(x=>x.operationId===receiptId);if(current&&dialog.open&&editorView==='receipt'&&receiptComplete&&!busy){$('receiptTitle').textContent=historyLabel(current);$('receiptMessage').textContent=current.state==='validated'?'検証が完了しました。Wikiは変更していません。':submissionStatus(current).message;}
   }catch{$('historyMessage').textContent='履歴の取得に失敗しました。';}finally{historyBusy=false;}
 }
-function historyLabel(item){return ({accepted:'受付済み',dispatching:'実行準備中',queued:'実行待ち',running:item.dryRun?'検証中':'反映中',validated:'検証完了（未反映）',verified:'反映完了',conflict:'編集競合',failed:'処理失敗',write_unverified:'反映要確認'})[item.state]??submissionStatus(item).title;}
+function historyLabel(item){if(item.queueBlocked===true&&['accepted','dispatching','queued','running'].includes(item.state))return '受付済み・確認待ち';return ({accepted:'受付済み',dispatching:'実行準備中',queued:'実行待ち',running:item.dryRun?'検証中':'反映中',validated:'検証完了（未反映）',verified:'反映完了',conflict:'編集競合',failed:'処理失敗',write_unverified:'反映結果未確定'})[item.state]??submissionStatus(item).title;}
 setInterval(()=>{if(!document.hidden&&capabilities.submissions&&(view==='history'||!!receiptId||historyEntries.some(x=>['accepted','dispatching','queued','running'].includes(x.state))))refreshHistory();},5000);
 $('reloadHistory').onclick=refreshHistory;
 async function initSubmission(){
