@@ -48,12 +48,23 @@ jobs:
           const target=await fingerprint(parsed,match[0]),plan=await dailyPlan(source,{reader});
           const operations=plan.operations.filter(o=>o.target===target&&o.kind==='delete');
           console.log('PLAN '+JSON.stringify({eligible:operations.length,all:plan.counts}));
-          const c=await call('config-status',{});
+          let c=await call('config-status',{});
           const githubEnabled=process.env.DAILY_WRITE_ENABLED==='true'&&process.env.WIKI_WRITE_ENABLED==='true';
           const w=c.data.worker,q=c.data.queue;
           console.log('CONFIG '+JSON.stringify({http:c.status,githubEnabled,workerDaily:w?.daily?.enabled,queueDaily:q?.daily?.enabled,workerWrite:w?.write?.enabled,queueWrite:q?.write?.enabled,submissions:q?.submissions?.enabled,blocked:q?.blocked}));
           if(operations.length!==1)throw Error('target-not-eligible');
-          if(c.status!==200||!githubEnabled||w?.daily?.enabled!==true||q?.daily?.enabled!==true||w?.write?.enabled!==true||q?.write?.enabled!==true||q?.submissions?.enabled!==true||q?.blocked!==false)throw Error('production-gates-not-ready');
+          if(c.status!==200||!githubEnabled||w?.daily?.enabled!==true||q?.daily?.enabled!==true||w?.write?.enabled!==true||q?.write?.enabled!==true||q?.submissions?.enabled!==true)throw Error('production-gates-not-ready');
+          if(q.blocked===true){
+            // Recover only the previously identified, positively verified creation.
+            const d=await call('verify-diagnostic',{runId:'46894767854'});
+            console.log('RECOVERY_DIAGNOSTIC '+JSON.stringify({http:d.status,state:d.data.state,kind:d.data.kind,version:d.data.version,targetPresent:d.data.targetPresent}));
+            if(d.status!==200||d.data.version!==3||d.data.kind!=='create'||d.data.state!=='write_unverified'||d.data.targetPresent!==true)throw Error('recovery-not-proven');
+            const rec=await call('recover',{});
+            console.log('RECOVERY '+JSON.stringify({http:rec.status,state:rec.data.state,result:rec.data.result,reason:rec.data.reason,runId:rec.data.runId}));
+            if(rec.status!==200||!(rec.data.state==='clear'||rec.data.state==='recovered'&&rec.data.result==='verified'&&rec.data.runId==='46894767854'))throw Error('recovery-held');
+            c=await call('config-status',{});
+          }
+          if(c.status!==200||c.data.queue?.blocked!==false||c.data.queue?.daily?.enabled!==true||c.data.queue?.write?.enabled!==true||c.data.queue?.submissions?.enabled!==true)throw Error('production-gates-not-ready');
           const r=await call('schedule',{operations});
           console.log('QUEUE '+JSON.stringify({http:r.status,accepted:r.data.accepted,error:r.data.error,operationId:operations[0].operationId}));
           if(r.status!==202||r.data.accepted!==1)throw Error('target-not-newly-queued');
