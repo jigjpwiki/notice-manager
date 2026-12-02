@@ -1,3 +1,4 @@
+import {enabled} from './flags.mjs';
 import {hash} from '../../src/operation.js';
 const COOKIE='__Host-notice-session';
 const valid=s=>typeof s==='string'&&/^[a-f0-9]{64}$/.test(s);
@@ -17,7 +18,7 @@ export async function rateIdentity(ip,secret,now=Date.now()){
   if(typeof ip!=='string'||!ip||ip.length>64||typeof secret!=='string'||secret.length<32)throw Error('rate-identity-unavailable');
   return hash('notice-rate:'+new Date(now).toISOString().slice(0,10)+':'+secret+':'+ip);
 }
-export function submissionsAvailable(env){return env.SUBMISSIONS_ENABLED==='true'&&!!env.WIKI_PASSWORD&&!!env.GITHUB_TOKEN&&typeof env.SYNC_TOKEN==='string'&&env.SYNC_TOKEN.length>=32&&!!env.TURNSTILE_SITE_KEY&&!!env.TURNSTILE_SECRET_KEY;}
+export function submissionsAvailable(env){return enabled(env.SUBMISSIONS_ENABLED)&&!!env.WIKI_PASSWORD&&!!env.GITHUB_TOKEN&&typeof env.SYNC_TOKEN==='string'&&env.SYNC_TOKEN.length>=32&&!!env.TURNSTILE_SITE_KEY&&!!env.TURNSTILE_SECRET_KEY;}
 const knownCodes=new Set(['missing-input-secret','invalid-input-secret','missing-input-response','invalid-input-response','bad-request','timeout-or-duplicate','internal-error']);
 export async function checkTurnstile({token,secret,hostname,ip,fetchImpl=(...args)=>globalThis.fetch(...args)}){
   const fail=reason=>({ok:false,reason});

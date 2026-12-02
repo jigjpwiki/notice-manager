@@ -62,3 +62,18 @@ test('recovery preserves journal and unlocks only proven prior outcomes',async()
  assert.deepEqual((await q.get(id)).journal,record.journal);
  assert.equal((await q.get(id)).state,'verified');
 });
+
+test('Cloudflare JSON boolean and text flags have identical explicit enable semantics',async()=>{
+ const {enabled,flagStatus}=await import('../ops/web/flags.mjs');
+ for(const value of [true,'true'])assert.equal(enabled(value),true);
+ for(const value of [false,'false',undefined,null,1,'1','TRUE',' true ',{}])assert.equal(enabled(value),false);
+ assert.deepEqual(flagStatus(true),{type:'boolean',enabled:true,legacyEnabled:false});
+ const s=storage(),env={SUBMISSIONS_ENABLED:true,WIKI_WRITE_ENABLED:true,GITHUB_TOKEN:'fake',SYNC_TOKEN:'x'.repeat(32)},q=new NoticeQueue({storage:s,blockConcurrencyWhile:fn=>fn()},env);
+ assert.equal((await q.accept(input,'a','a'.repeat(64))).status,202);
+ assert.equal((await q.get(id)).dryRun,false);
+ await q.next();
+ const claim=await (await q.internal('/claim',{operationId:id,runId:'123'})).json();
+ assert.equal(claim.dryRun,false);
+ env.WIKI_WRITE_ENABLED=false;
+ assert.equal((await q.internal('/prepare',{operationId:id,runId:'123'})).status,409);
+});

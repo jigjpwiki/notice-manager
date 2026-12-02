@@ -1,3 +1,4 @@
+import {enabled,flagStatus} from './flags.mjs';
 import {normalizeOperation,validId,hash} from '../../src/operation.js';
 import {reconcileJournal} from '../../src/write-verification.js';
 import {createWikiReader,WikiError} from '../../src/wiki.js';
@@ -25,7 +26,7 @@ export class NoticeQueue {
       const pending=await this.s.get('pending')??[];
       if(pending.length>=MAX_PENDING)return response({error:'queue-full'},429);
       if(await this.s.get('blocked'))return response({error:'queue-blocked'},503);
-      if(this.env.SUBMISSIONS_ENABLED!=='true'||!this.env.GITHUB_TOKEN||!this.env.SYNC_TOKEN||this.env.SYNC_TOKEN.length<32)return response({error:'submissions-disabled'},503);
+      if(!enabled(this.env.SUBMISSIONS_ENABLED)||!this.env.GITHUB_TOKEN||!this.env.SYNC_TOKEN||this.env.SYNC_TOKEN.length<32)return response({error:'submissions-disabled'},503);
       // Anonymous submissions are bounded globally and per network identity per UTC day.
       const day=new Date().toISOString().slice(0,10);
       let quota=await this.s.get('public-quota');
@@ -34,7 +35,7 @@ export class NoticeQueue {
       const count=quota.networks[rateKey]??0;
       if(quota.total>=50||count>=10)return response({error:'daily-limit'},429);
       quota.total++;quota.networks[rateKey]=count+1;
-      const record={operationId:input.operationId,input,owner,digest,state:'accepted',createdAt:Date.now(),updatedAt:Date.now(),attempts:0,dryRun:this.env.WIKI_WRITE_ENABLED!=='true'};
+      const record={operationId:input.operationId,input,owner,digest,state:'accepted',createdAt:Date.now(),updatedAt:Date.now(),attempts:0,dryRun:!enabled(this.env.WIKI_WRITE_ENABLED)};
       // Set the persistent alarm before recording acceptance. If the subsequent save fails, no 202.
       await this.wake();
       await this.s.put({['op:'+input.operationId]:record,pending:[...pending,input.operationId],'public-quota':quota});
@@ -68,7 +69,7 @@ export class NoticeQueue {
     try{return await task;}finally{if(this.recoveryFlight===task)this.recoveryFlight=null;}
   }
   async enqueueDaily(body){
-    if(this.env.DAILY_WRITE_ENABLED!=='true'||this.env.WIKI_WRITE_ENABLED!=='true'||this.env.SUBMISSIONS_ENABLED!=='true'||!this.env.GITHUB_TOKEN||!this.env.SYNC_TOKEN)return response({error:'daily-disabled'},503);
+    if(!enabled(this.env.DAILY_WRITE_ENABLED)||!enabled(this.env.WIKI_WRITE_ENABLED)||!enabled(this.env.SUBMISSIONS_ENABLED)||!this.env.GITHUB_TOKEN||!this.env.SYNC_TOKEN)return response({error:'daily-disabled'},503);
     if(!Array.isArray(body.operations)||body.operations.length>20)return response({error:'invalid-batch'},400);
     const inputs=body.operations.map(normalizeOperation);
     if(inputs.some(x=>x.kind==='create'||(x.kind==='edit'&&(Object.keys(x.flags).length!==1||!Object.hasOwn(x.flags,'BOXTOP')||x.content))))return response({error:'invalid-batch'},400);
@@ -138,11 +139,11 @@ export class NoticeQueue {
         if(pending[0]!==o.operationId||!['dispatching','queued'].includes(o.state)||await this.s.get('blocked'))return response({claimed:false});
         await this.wake(12*MIN);
         o.state='running';o.runId=body.runId;o.deadline=Date.now()+12*MIN;await this.save(o);
-        return response({claimed:true,input:o.input,automatic:o.automatic===true,dryRun:o.dryRun||this.env.WIKI_WRITE_ENABLED!=='true'||(o.automatic&&this.env.DAILY_WRITE_ENABLED!=='true')});
+        return response({claimed:true,input:o.input,automatic:o.automatic===true,dryRun:o.dryRun||!enabled(this.env.WIKI_WRITE_ENABLED)||(o.automatic&&!enabled(this.env.DAILY_WRITE_ENABLED))});
       }
       if(o.state!=='running'||o.runId!==body.runId)return response({error:'not-claimed'},409);
       if(path==='/prepare'){
-        if(o.dryRun||this.env.WIKI_WRITE_ENABLED!=='true'||(o.automatic&&this.env.DAILY_WRITE_ENABLED!=='true')||o.journal)return response({error:'write-disabled-or-prepared'},409);
+        if(o.dryRun||!enabled(this.env.WIKI_WRITE_ENABLED)||(o.automatic&&!enabled(this.env.DAILY_WRITE_ENABLED))||o.journal)return response({error:'write-disabled-or-prepared'},409);
         const j=body.journal;
         if(!j||!['beforeHash','afterHash'].every(k=>typeof j[k]==='string'&&/^[0-9a-f]{64}$/.test(j[k]))||!Array.isArray(j.patches)||!j.patches.length||JSON.stringify(j).length>60000)return response({error:'invalid-journal'},400);
         o.journal=j;await this.save(o);return response({prepared:true});
@@ -171,6 +172,9 @@ export class NoticeQueue {
       if(path.startsWith('/operations/')&&req.method==='GET'){
         const id=path.split('/').at(-1),o=validId(id)?await this.get(id):null;
         return o&&o.owner===owner?response(publicRecord(o)):response({error:'not-found'},404);
+      }
+      if(path==='/config-status'&&req.method==='POST'){
+        return response({write:flagStatus(this.env.WIKI_WRITE_ENABLED),submissions:flagStatus(this.env.SUBMISSIONS_ENABLED),daily:flagStatus(this.env.DAILY_WRITE_ENABLED),blocked:!!(await this.s.get('blocked'))});
       }
       if(path==='/recover'&&req.method==='POST'){const result=await this.recoverBlocked(true);return response(result,result.state==='held'?409:200);}
       if(path==='/schedule'&&req.method==='POST')return this.enqueueDaily(await req.json());

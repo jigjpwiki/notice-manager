@@ -1,3 +1,4 @@
+import {enabled,flagStatus} from './flags.mjs';
 import {syncAuthorized} from './auth.mjs';
 import {NoticeQueue} from './queue.mjs';
 import {normalizeOperation} from '../../src/operation.js';
@@ -14,14 +15,19 @@ export default {async fetch(req,env){
     if(path.startsWith('/internal/')){
       if(req.method!=='POST'||!await syncAuthorized(req,env))return json({error:'unauthorized'},401);
       const name=path.slice('/internal'.length);
-      if(!['/claim','/prepare','/finish','/schedule','/recover'].includes(name))return json({error:'not-found'},404);
+      if(!['/claim','/prepare','/finish','/schedule','/recover','/config-status'].includes(name))return json({error:'not-found'},404);
       const body=await req.text();if(body.length>100000)return json({error:'too-large'},413);
+      if(name==='/config-status'){
+        const r=await stub.fetch('https://queue/config-status',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+        if(!r.ok)return json({error:'queue-status-unavailable'},503);
+        return json({worker:{write:flagStatus(env.WIKI_WRITE_ENABLED),submissions:flagStatus(env.SUBMISSIONS_ENABLED),daily:flagStatus(env.DAILY_WRITE_ENABLED)},queue:await r.json()});
+      }
       return stub.fetch('https://queue'+name,{method:'POST',headers:{'Content-Type':'application/json'},body});
     }
     if(req.method==='POST'&&req.headers.get('Origin')!==url.origin)return json({error:'forbidden'},403);
     if(path==='/api/capabilities'&&req.method==='GET'){
       const session=anonymousSession(req),available=submissionsAvailable(env);
-      return json({submissions:available,dryRun:env.WIKI_WRITE_ENABLED!=='true',siteKey:available?env.TURNSTILE_SITE_KEY:null},200,session?{}:{'Set-Cookie':sessionCookie(newSession())});
+      return json({submissions:available,dryRun:!enabled(env.WIKI_WRITE_ENABLED),siteKey:available?env.TURNSTILE_SITE_KEY:null},200,session?{}:{'Set-Cookie':sessionCookie(newSession())});
     }
     if(path==='/api/wiki/master'&&req.method==='GET')return stub.fetch('https://queue/master');
     if(path==='/api/operations'&&req.method==='POST'){
