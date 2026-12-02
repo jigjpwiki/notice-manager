@@ -59,7 +59,7 @@ export class NoticeQueue {
       return response(publicRecord(record,blocked),202);
     });
   }
-  async recoverBlocked(force=false){
+  async recoverBlocked(force=false,positiveOnly=false){
     if(this.recoveryFlight)return this.recoveryFlight;
     if(!force&&Date.now()-this.recoveryAttemptAt<60000)return {state:'held',reason:'recovery-cooldown'};
     this.recoveryAttemptAt=Date.now();
@@ -72,6 +72,9 @@ export class NoticeQueue {
       try{result=await reconcileJournal((await this.recoveryReader.getMaster()).source,o.journal,o.input.kind);}
       catch{return {state:'held',reason:'recovery-read-failed'};}
       if(!result)return {state:'held',reason:'manual-review-required',kind:o.input.kind,runId:o.runId??null};
+      // An unchanged read may still be propagation lag after a lost PUT response.
+      // Only positively verified writes can be automatically unblocked.
+      if(positiveOnly&&result.state!=='verified')return {state:'held',reason:'not-applied-review-required'};
       return this.lock(async()=>{
         const latest=await this.get(id);
         if(await this.s.get('blocked')!==id||latest?.state!=='write_unverified'||latest.journal?.afterHash!==o.journal.afterHash)return {state:'held',reason:'recovery-state-changed'};
@@ -102,7 +105,7 @@ export class NoticeQueue {
       return next;
     });
     if(!attempt)return;
-    const result=await this.recoverBlocked(true);
+    const result=await this.recoverBlocked(true,true);
     await this.lock(async()=>{
       if(await this.s.get('blocked')!==attempt.id)return;
       const current=await this.s.get('auto-recovery');
