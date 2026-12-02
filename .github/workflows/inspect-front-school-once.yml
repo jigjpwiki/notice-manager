@@ -1,0 +1,35 @@
+name: Inspect front page school notice filters
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/inspect-front-school-once.yml']
+permissions:
+  contents: read
+concurrency:
+  group: notice-wiki-read
+  cancel-in-progress: false
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    env:
+      WIKI_PASSWORD: ${{ secrets.WIKI_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          node --input-type=module <<'NODE'
+          import {createWikiReader} from './src/wiki.js';
+          import {parseMaster} from './src/parser.js';
+          const reader=createWikiReader({cacheMs:0});
+          for(const page of ['FrontPage','FrontPage/重要なお知らせ','FrontPage/トップお知らせ','パレデミア学園/お知らせ']){
+            try{
+              const {source}=await reader.getPage(page);
+              console.log('PAGE '+JSON.stringify({page,lines:source.split(/\r?\n/).filter(l=>!/^\s*\/\//.test(l)&&(/#include(?:x)?\(/i.test(l)&&/お知らせ|マスター|TYPE:/.test(l)||/学内イベント|イベント情報/.test(l)&&!/#twitter_tweet/.test(l))).slice(0,100)}));
+            }catch(e){console.log('PAGE '+JSON.stringify({page,error:e.code??'unknown'}));}
+          }
+          const p=parseMaster((await reader.getMaster()).source);
+          console.log('MASTER '+JSON.stringify({total:p.notices.length,school:p.notices.filter(n=>n.type==='SCHOOL').map(n=>({title:n.title,box:n.box,front:n.front,boxTop:n.boxTop,format:n.format,switches:n.sections.map(i=>p.sections[i].tags.SWITCH),issues:n.issues}))}));
+          NODE
