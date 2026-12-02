@@ -1,0 +1,60 @@
+name: Verify expired test notice deletion
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/verify-expired-test-notice.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: notice-wiki-read
+  cancel-in-progress: false
+jobs:
+  test:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      WIKI_API_BASE_URL: https://api.wikiwiki.jp/jigjp
+      WIKI_PASSWORD: ${{ secrets.WIKI_PASSWORD }}
+      WIKI_WRITE_ENABLED: ${{ vars.WIKI_WRITE_ENABLED || 'false' }}
+      DAILY_WRITE_ENABLED: ${{ vars.DAILY_WRITE_ENABLED || 'false' }}
+      NOTICE_MANAGER_URL: ${{ vars.NOTICE_MANAGER_URL }}
+      NOTICE_SYNC_TOKEN: ${{ secrets.NOTICE_SYNC_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          node --input-type=module <<'NODE'
+          import {createWikiReader} from './src/wiki.js';
+          import {parseMaster} from './src/parser.js';
+          import {evaluateSchedule} from './src/notice-schedule.js';
+          import {dailyPlan} from './src/daily-plan.js';
+          import {fingerprint} from './src/operation.js';
+          import {displayWikiText} from './src/display-text.js';
+          const origin=process.env.NOTICE_MANAGER_URL,token=process.env.NOTICE_SYNC_TOKEN;
+          if(origin!=='https://jigwiki-notice-manager.jigjpwiki.workers.dev'||typeof token!=='string'||token.length<32)throw Error('configuration');
+          const call=async(path,body)=>{
+            const r=await fetch(origin+'/internal/'+path,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(body),redirect:'manual',signal:AbortSignal.timeout(25000)});
+            return {status:r.status,data:await r.json()};
+          };
+          const reader=createWikiReader({cacheMs:0});
+          const {source}=await reader.getMaster(), parsed=parseMaster(source);
+          const match=parsed.notices.filter(n=>displayWikiText(n.title).replace(/\s/g,'')==='【削除しないでください】実環境テスト用（イベント）'&&n.type==='EVENT'&&n.schedule?.deleteAt==='2026-12-02T23:59:59');
+          console.log('TARGET '+JSON.stringify({matches:match.length,unknownHeadings:parsed.unknown.length,now:new Date().toISOString(),action:match.length===1?evaluateSchedule(match[0]).action:null,issues:match.length===1?match[0].issues.length:null}));
+          if(match.length!==1)throw Error('target-not-unique-or-absent');
+          const target=await fingerprint(parsed,match[0]),plan=await dailyPlan(source,{reader});
+          const operations=plan.operations.filter(o=>o.target===target&&o.kind==='delete');
+          console.log('PLAN '+JSON.stringify({eligible:operations.length,all:plan.counts}));
+          const c=await call('config-status',{});
+          const githubEnabled=process.env.DAILY_WRITE_ENABLED==='true'&&process.env.WIKI_WRITE_ENABLED==='true';
+          const w=c.data.worker,q=c.data.queue;
+          console.log('CONFIG '+JSON.stringify({http:c.status,githubEnabled,workerDaily:w?.daily?.enabled,queueDaily:q?.daily?.enabled,workerWrite:w?.write?.enabled,queueWrite:q?.write?.enabled,submissions:q?.submissions?.enabled,blocked:q?.blocked}));
+          if(operations.length!==1)throw Error('target-not-eligible');
+          if(c.status!==200||!githubEnabled||w?.daily?.enabled!==true||q?.daily?.enabled!==true||w?.write?.enabled!==true||q?.write?.enabled!==true||q?.submissions?.enabled!==true||q?.blocked!==false)throw Error('production-gates-not-ready');
+          const r=await call('schedule',{operations});
+          console.log('QUEUE '+JSON.stringify({http:r.status,accepted:r.data.accepted,error:r.data.error,operationId:operations[0].operationId}));
+          if(r.status!==202||r.data.accepted!==1)throw Error('target-not-newly-queued');
+          NODE
