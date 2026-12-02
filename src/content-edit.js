@@ -1,5 +1,6 @@
 import {jst} from './policy.js';
 import {extractTweetId} from './templates.js';
+import {stripLeadingBoxMarker} from './display-text.js';
 import {personName,personNames} from './person-names.js';
 const textOK=v=>typeof v==='string'&&v.trim()&&v.length<=180&&!/[\r\n{}[\]&*#|<>;,()]/.test(v)&&!/^(?:CENTER|LEFT|RIGHT|SIZE|COLOR|BGCOLOR):/i.test(v.trim());
 const dateOK=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&jst(v)!==null;
@@ -16,7 +17,7 @@ function deadlineCaption(title,at){
 const dateRE=/&new\(nodate\)\{(\d{4}-\d{1,2}-\d{1,2})\};/g;
 const tweetRE=/#twitter_tweet\((?:(?:https?:\/\/(?:www\.)?(?:x|twitter)\.com\/[^/\s]+\/status\/)?)(\d+)(?:\?[^)]*)?\)/g;
 function titleParts(raw){
- const prefix=raw.match(/^(?:&color\([^)\n]*\)\{(?:&#(?:\d+|x[0-9a-f]+);|[◼■●◆★])+\};\s*|[◼■●◆★]\s*)/i)?.[0]??'';
+ const prefix=raw.match(/^(?:&color\([^)\n]*\)\{(?:&#(?:\d+|x[0-9a-f]+);|[◼■●◆★\uFE0E\uFE0F])+\};\s*|[◼■●◆★][\uFE0E\uFE0F]?\s*)/i)?.[0]??'';
  let rest=raw.slice(prefix.length),suffix='';
  const d=rest.match(/&new\(nodate\)\{\d{4}-\d{1,2}-\d{1,2}\};$/);
  if(d){suffix=d[0];rest=rest.slice(0,-d[0].length);}
@@ -46,7 +47,7 @@ export function normalizeContent(input){
  if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).some(k=>!['title','announcedAt','deadlineAt','url','persons'].includes(k)))throw Error('編集項目が不正です。');
  const out={};
  for(const [k,v] of Object.entries(input)){
-  if(k==='title'){if(!textOK(v))throw Error('タイトルにWiki記法や改行は使用できません。');out[k]=v.trim();}
+  if(k==='title'){if(!textOK(v)||!textOK(stripLeadingBoxMarker(v)))throw Error('タイトルにWiki記法や改行は使用できません。');out[k]=stripLeadingBoxMarker(v);}
   if(k==='announcedAt'){if(!dateOK(v))throw Error('告知日を確認してください。');out[k]=v;}
   if(k==='deadlineAt'){if(!timeOK(v))throw Error('販売終了日時を確認してください。');out[k]=v;}
   if(k==='url'){if(typeof v!=='string'||v.length>1000||!extractTweetId(v))throw Error('Xの投稿URLを確認してください。');out[k]=v;}

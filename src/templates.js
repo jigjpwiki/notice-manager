@@ -1,8 +1,10 @@
 import {BOXES,TYPES} from './parser.js';
 import {jst} from './policy.js';
+import {stripLeadingBoxMarker} from './display-text.js';
 import {normalizeSchedule,scheduleTokens,hasTopSchedule,standardSchedule,isEvent} from './notice-schedule.js';
 const labels={OFFICIALNEWS:'公式',NEWS:'新着情報',EVENT:'イベント情報',SCHOOL:'学内イベント',MEDIA:'メディア情報',COLAB:'コラボイベント',GOODSLIMIT:'グッズ情報（期間限定）',GOODSNORMAL:'グッズ情報（常設）',OFFICIALSTREAMS:'公式配信',SCHEDULEDSTREAMS:'定期配信',FANBOX:'FANBOX',TALKPORT:'TalkPort',OTHER:'その他'};
 const names={PN:'ぷろのゔぁ',PD:'パレデミア学園',PP:'パレプロ',PS:'パレデミアソラリス',TB:'VTuber登龍門',JG:'jig.jp',OT:'その他'};
+const boxColors={PN:'orange',TB:'red',PD:'brown',PS:'lime',PP:'plum',JG:'dodgerblue',OT:'gray'};
 export function extractTweetId(input){
   if(typeof input!=='string')return null;
   try{const u=new URL(input);if(u.protocol!=='https:'||u.username||u.password||u.port||!['x.com','www.x.com','twitter.com','www.twitter.com'].includes(u.hostname))return null;
@@ -16,7 +18,7 @@ function plain(value,label){
 export function generateNotice(draft){
   const {box,type}=draft;
   if(!Object.hasOwn(BOXES,box)||!TYPES.includes(type))throw Error('所属・分類が不正');
-  const title=plain(draft.title,'タイトル');
+  const title=plain(stripLeadingBoxMarker(plain(draft.title,'タイトル')),'タイトル');
   const persons=[...new Set((draft.persons??[]).map(x=>plain(x,'ライバー名')))];
   if(!draft.front&&!draft.boxTop&&!persons.length)throw Error('掲載先を選択');
   const tweetId=extractTweetId(draft.url);
@@ -26,7 +28,7 @@ export function generateNotice(draft){
   const standard=draft.schedule===undefined||supplied.topMode==='WEEKLY';
   const schedule=standard&&(!isEvent(type)||supplied.eventStartAt)?standardSchedule({type,announcedAt:draft.announcedAt,saleEndAt:draft.saleEndAt,eventStartAt:supplied.eventStartAt,deleteAt:supplied.deleteAt,boxTop:draft.boxTop}):supplied;
   if(hasTopSchedule(schedule)&&!draft.front&&!draft.boxTop)throw Error('箱トップの掲載予定にはOPEN/CLOSEペアが必要です。');
-  let headline=title;
+  let headline='&color('+boxColors[box]+'){&#9724;&#65038;}; '+title;
   if(type==='GOODSLIMIT'){
     if(!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(draft.saleEndAt??'')||jst(draft.saleEndAt)===null||jst(draft.saleEndAt)<jst(draft.announcedAt))throw Error('販売終了日時を確認');
     headline+=' '+draft.saleEndAt.slice(5,16).replace('-','/')+'まで&size(11){（あと&countdown('+draft.saleEndAt+'){&color(red){販売終了};};};）';

@@ -33,3 +33,24 @@ test('recognized limited goods deadline changes visible caption and countdown in
  assert.match(next.notices[0].title,/12\/28 21:00まで/);
  assert.ok(!next.source.includes('2026-12-24 23:59:59'));
 });
+
+test('new notices automatically have exactly one box-color marker in fold title and body',()=>{
+ for(const [box,color] of Object.entries({PN:'orange',TB:'red',PD:'brown',PS:'lime',PP:'plum',JG:'dodgerblue',OT:'gray'})){
+  const p=parseMaster(generateNotice({...draft,box,title:'◼︎ 新規告知'})),n=p.notices[0],marker='&color('+color+'){&#9724;&#65038;}; ';
+  assert.deepEqual(n.issues,[]);
+  assert.equal(editableContent(p,n).title,'新規告知');
+  for(const s of p.sections){
+   assert.equal(s.title,marker+'新規告知&new(nodate){2026-12-01};');
+   assert.equal(s.raw.split(marker).length-1,2);
+  }
+  const next=parseMaster(previewFlags(p,n.id,{},undefined,{title:'◼︎ 編集後'}).after);
+  assert.equal(editableContent(next,next.notices[0]).title,'編集後');
+  assert.ok(next.notices[0].title.startsWith(marker+'編集後'));
+ }
+});
+test('literal square variation selector remains editable and existing styling is preserved',()=>{
+ const p=parseMaster(generateNotice(draft).replaceAll('&#9724;&#65038;','◼︎')),n=p.notices[0];
+ assert.equal(editableContent(p,n).title,draft.title);
+ const after=previewFlags(p,n.id,{},undefined,{title:'更新'}).after;
+ assert.match(after,/&color\(orange\)\{◼︎\}; 更新/);
+});

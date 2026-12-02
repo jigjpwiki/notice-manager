@@ -1,4 +1,8 @@
 // Presentation only: never mutate source, targets or fingerprints.
+// A box marker is decorative, not part of the title. Only remove leading squares.
+export function stripLeadingBoxMarker(value){
+ return String(value??'').replace(/^\s*(?:[◼■]\uFE0E?\uFE0F?\s*)+/u,'').trim();
+}
 export function displayWikiText(value){
  let s=String(value??'');
  s=s.replace(/&new\([^)]*\)\{[^{}]*\};/g,'');
@@ -15,5 +19,5 @@ export function displayWikiText(value){
    if(cells.length)s=cells.join(' / ');
  }
  s=s.replace(/^(?:(?:CENTER|LEFT|RIGHT):)+/i,'').replace(/''+/g,'');
- return s.trim();
+ return stripLeadingBoxMarker(s);
 }
