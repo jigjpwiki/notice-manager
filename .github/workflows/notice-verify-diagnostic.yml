@@ -1,5 +1,8 @@
 name: Verify production write format
 on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/notice-verify-diagnostic.yml']
   workflow_dispatch:
     inputs:
       run_id:
@@ -16,7 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 4
     env:
-      DIAGNOSTIC_RUN_ID: ${{ inputs.run_id }}
+      DIAGNOSTIC_RUN_ID: ${{ inputs.run_id || '46871881808' }}
       NOTICE_MANAGER_URL: ${{ vars.NOTICE_MANAGER_URL }}
       NOTICE_SYNC_TOKEN: ${{ secrets.NOTICE_SYNC_TOKEN }}
     steps:

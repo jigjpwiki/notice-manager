@@ -76,7 +76,7 @@ export function verifyCreationBoundary(actual,before,journal){
 // removing only the known inserted sections plus their boundary newlines.
 // The saved beforeHash prevents a guessed reconstruction from being accepted.
 export async function diagnoseCreation(actual,journal){
- const m=creationMatch(actual,journal);if(!m)return {targetPresent:false,reconstructed:false};
+ const m=creationMatch(actual,journal);if(!m)return {targetPresent:false,reconstructed:false,...inspectTarget(actual,journal)};
  const {patch:p,start,end}=m;
  const head=actual.slice(0,start),tail=actual.slice(end);
  const left=head.replace(/(?:\r?\n)+$/,''),right=tail.replace(/^(?:\r?\n)+/,'');
@@ -94,7 +94,7 @@ export async function diagnoseCreation(actual,journal){
    }
   }
  }
- return {targetPresent:true,reconstructed:false};
+ return {targetPresent:true,reconstructed:false,...inspectTarget(actual,journal)};
 }
 // Recovery never writes to Wiki or replays the original operation.
 // A full-source hash is preferred. For a creation, an exact, unique inserted fragment
@@ -105,4 +105,27 @@ export async function reconcileJournal(actual,journal,kind){
  if(currentHash===journal.beforeHash)return {state:'failed',reason:'recovered-not-applied'};
  if(kind!=='create'||!creationMatch(actual,journal))return null;
  return {state:'verified',reason:'recovered-target-present'};
+}
+
+ // Compare target lines by tweet ID even when strict verification fails.
+function inspectTarget(actual,journal){
+ const p=journal.patches[0];
+ if(!p||typeof p.after!=='string')return {target:'missing-patch'};
+ const expected=parseMaster(p.after),live=parseMaster(actual),n=expected.notices[0];
+ if(!n||!n.tweetIds.length)return {target:'missing-expected'};
+ const candidates=live.notices.filter(x=>x.tweetIds.some(id=>n.tweetIds.includes(id)));
+ const describe=(e,a)=>{
+  if(e===a)return null;
+  let start=0;while(start<e.length&&start<a.length&&e[start]===a[start])start++;
+  let end=0;while(end<e.length-start&&end<a.length-start&&e[e.length-1-end]===a[a.length-1-end])end++;
+  const x=e.slice(start,e.length-end),y=a.slice(start,a.length-end);
+  // Only emit small formatting-only differences, not arbitrary titles or source.
+  const formatting=s=>s.length<=100&&/^[\s\[\]#&;0-9a-fA-FxX◼■\uFE0E\uFE0F{}]*$/u.test(s);
+  return {prefix:start,expectedLength:e.length,actualLength:a.length,removedLength:x.length,addedLength:y.length,...(formatting(x)&&formatting(y)?{removed:x,added:y}:{})};
+ };
+ return {target:'candidate',candidates:candidates.length,expectedIssues:n.issues,actualIssues:candidates.map(x=>x.issues),expectedSections:n.sections.length,actualSections:candidates.map(x=>x.sections.length),differences:candidates.flatMap(c=>c.sections.map((idx,k)=>{
+ const e=expected.sections[n.sections[k]]?.raw??'',a=live.sections[idx].raw;
+ const el=e.split(/\r?\n/),al=a.split(/\r?\n/);
+ return {section:k,expectedLines:el.length,actualLines:al.length,lines:el.map((l,i)=>({line:i,difference:describe(l,al[i]??'')})).filter(x=>x.difference).slice(0,10)};
+ }))};
 }
