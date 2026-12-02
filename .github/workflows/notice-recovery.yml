@@ -1,0 +1,35 @@
+name: Verify and recover notice queue
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/notice-recovery.yml']
+permissions:
+  contents: read
+concurrency:
+  group: notice-wiki-read
+  cancel-in-progress: false
+jobs:
+  recover:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    env:
+      NOTICE_MANAGER_URL: ${{ vars.NOTICE_MANAGER_URL }}
+      NOTICE_SYNC_TOKEN: ${{ secrets.NOTICE_SYNC_TOKEN }}
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          node --input-type=module <<'NODE'
+          const origin=process.env.NOTICE_MANAGER_URL, token=process.env.NOTICE_SYNC_TOKEN;
+          if(origin!=='https://jigwiki-notice-manager.jigjpwiki.workers.dev'||typeof token!=='string'||token.length<32)throw Error('configuration');
+          for(let attempt=0;attempt<8;attempt++){
+            const r=await fetch(origin+'/internal/recover',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:'{}',redirect:'manual',signal:AbortSignal.timeout(25000)});
+            if(r.status===404){console.log('Recovery route not deployed');if(attempt===7)throw Error('deployment-required');await new Promise(r=>setTimeout(r,10000));continue;}
+            const data=await r.json();
+            console.log('RECOVERY '+JSON.stringify({http:r.status,state:data.state,reason:data.reason,result:data.result,runId:data.runId,kind:data.kind}));
+            if(!r.ok||!['recovered','clear'].includes(data.state))process.exitCode=1;
+            break;
+          }
+          NODE
