@@ -20,3 +20,12 @@ test('unknown and rejected do not simulate acceptance',()=>{
     const s=submissionStatus({state});assert.equal(s.canLeave,false);assert.equal(s.spinning,false);assert.equal(s.accepted,false);
   }
 });
+
+test('durable held receipt permits leaving without claiming a Wiki update',()=>{
+ const held=submissionStatus({state:'accepted',operationId:'op1',durablyAccepted:true,queueBlocked:true});
+ assert.equal(held.title,'受付済み・前回の反映確認待ち');assert.equal(held.canLeave,true);assert.equal(held.verified,false);assert.match(held.message,/再登録は不要/);
+ const pending=submissionStatus({state:'dispatching',operationId:'op1',durablyAccepted:true});
+ assert.equal(pending.canLeave,true);
+ const unknown=submissionStatus({state:'write_unverified',operationId:'op1',durablyAccepted:true});
+ assert.equal(unknown.verified,false);assert.match(unknown.message,/再登録しない/);
+});
