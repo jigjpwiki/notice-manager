@@ -1,0 +1,29 @@
+name: Inspect front notice category structure
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/inspect-front-category-structure.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: notice-wiki-read
+  cancel-in-progress: false
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    env:
+      WIKI_PASSWORD: ${{ secrets.WIKI_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          node --input-type=module <<'NODE'
+          import {createWikiReader} from './src/wiki.js';
+          const reader=createWikiReader({cacheMs:0});
+          const {source}=await reader.getPage('FrontPage/重要なお知らせ');
+          console.log('FRONT_STRUCTURE '+JSON.stringify(source.split(/\r?\n/).map((line,index)=>({index,line})).filter(x=>/^\/?\/?(?:\||#includex\(|-.*お知らせ|#tab|\*|\})/.test(x.line))));
+          NODE
