@@ -22,8 +22,10 @@ export const FRONT_CATEGORIES=config.map(([id,label,width,tag,front])=>{
  return {id,label,header:'|BGCOLOR(black):COLOR(white):CENTER:'+width+'|c',title:"|''"+label+"''|",include:'#includex(./マスター,"section=(filter='+filter+')",except=^\\*,titlestr=off,firsthead=off)',filter};
 });
 const unwrap=l=>l.startsWith(EMPTY_PREFIX)?l.slice(EMPTY_PREFIX.length):l;
-const tabStart='#tab_content(&#128226; 主なお知らせ){{';
-const detailStart='#tab_content(&#128064; 詳しい予定){{';
+// A nested plugin can increase the number of braces in a tab without changing
+// its semantic identity. Preserve the original line; match only known labels.
+const tabStart=/^#tab_content\((?:&#128226;|&#x1f4e2;|📢)[ \t]*主なお知らせ\)[ \t]*(\{{2,8})[ \t]*$/i;
+const detailStart=/^#tab_content\((?:&#128064;|&#x1f440;|👀)[ \t]*詳しい予定\)[ \t]*(\{{2,8})[ \t]*$/i;
 const tableStyle=l=>/^(?:\/\/(?:jigwiki-empty: )?)?\|BGCOLOR\(black\):COLOR\(white\):CENTER:\d+\|c$/.test(l);
 const inert=l=>!l.trim()||l.startsWith('//');
 export function planFrontCategories(front,master){
@@ -31,10 +33,14 @@ export function planFrontCategories(front,master){
  if(parsed.unknown.length||!parsed.sections.length)throw Error('master-structure-unconfirmed');
  if(front.includes('\r\n')&&/(^|[^\r])\n/.test(front))throw Error('mixed-front-newlines');
  const nl=front.includes('\r\n')?'\r\n':'\n',lines=front.split(/\r?\n/);
- const begin=lines.indexOf(tabStart),end=lines.indexOf(detailStart);
- if(begin<0||end<=begin||lines.filter(l=>l===tabStart).length!==1||lines.filter(l=>l===detailStart).length!==1)throw Error('front-tabs-unconfirmed');
- const close=lines.lastIndexOf('}}',end-1);
- if(close<=begin)throw Error('front-tab-boundary-unconfirmed');
+ const starts=lines.map((l,i)=>tabStart.test(l)?i:-1).filter(i=>i>=0),details=lines.map((l,i)=>detailStart.test(l)?i:-1).filter(i=>i>=0);
+ if(starts.length!==1||details.length!==1||details[0]<=starts[0])throw Error('front-tabs-unconfirmed');
+ const begin=starts[0],end=details[0],closing='}'.repeat(lines[begin].match(tabStart)[1].length);
+ // The closing line must precede the next tab, with only blank/comment lines
+ // in between. An unknown intervening tab or body must not expand our scope.
+ let close=end-1;
+ while(close>begin&&inert(lines[close]))close--;
+ if(close<=begin||lines[close].trim()!==closing||lines.slice(begin+1,close).some(l=>/^\s*#tab_content\(/.test(l)))throw Error('front-tab-boundary-unconfirmed');
  const headings=parsed.sections.map(s=>s.raw.split(/\r?\n/)[0]);
  const changes=[],held=[],counts={};
  for(const c of FRONT_CATEGORIES){
