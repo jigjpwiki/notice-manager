@@ -24,6 +24,7 @@
       ]
     }
   ],
+  "triggers": {"crons": ["15 15 * * *"]},
   "preview_urls": false,
   "keep_vars": true
 }

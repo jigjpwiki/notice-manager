@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['.github/workflows/sync-front-categories.yml']
+    paths: ['.github/workflows/sync-front-categories.yml', 'src/front-categories.js', 'src/sync-front-categories.js']
 permissions:
   contents: read
 concurrency:

@@ -63,3 +63,18 @@ test('concurrent page change and disabled writes never cause PUT',async()=>{
  await assert.rejects(syncFrontCategories(f),/front-concurrent-change/);assert.equal(f.writes,0);
  assert.equal((await syncFrontCategories({...f,env:{}})).state,'disabled');assert.equal(f.writes,0);
 });
+
+test('live nested detailed tab uses three braces; only main tab changes',()=>{
+ const live=front.replace(end,end+'{').replace('-予定は手動\n}}','-予定は手動\n}}}');
+ const r=p(live,record('NEWS'));
+ assert.ok(r.after.includes(EMPTY_PREFIX+by('MEDIA').title));
+ assert.equal(r.after.slice(r.after.indexOf(end)),live.slice(live.indexOf(end)));
+ assert.equal(p(r.after,record('NEWS')).after,r.after);
+});
+test('main tab delimiter depth, equivalent emoji and whitespace retain source; malformed boundaries fail closed',()=>{
+ const live=front.replace(start,'#tab_content(📢  主なお知らせ){{{').replace('}}\n'+end,'}}}\n//manual note\n'+end);
+ assert.ok(p(live,record('NEWS')).after.startsWith('#tab_content(📢  主なお知らせ){{{'));
+ assert.throws(()=>p(live.replace('}}}\n//manual note','}}\n//manual note'),record('NEWS')),/front-tab-boundary-unconfirmed/);
+ assert.throws(()=>p(front.replace('}}\n'+end,'#tab_content(other){{\n}}\n'+end),record('NEWS')),/front-tab-boundary-unconfirmed/);
+ assert.throws(()=>p(front.replace(end,start+'\n'+end),record('NEWS')),/front-tabs-unconfirmed/);
+});
