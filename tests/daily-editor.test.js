@@ -24,9 +24,15 @@ test('flag preview changes both headings only; does not expand individual-only p
  for(const patch of result.patches)assert.equal(patch.after,patch.before.replace('BOXTOP:ON','BOXTOP:OFF'));
  assert.throws(()=>previewFlags(p,p.notices[1].id,{BOXTOP:'ON'}));
 });
-test('create preview rejects duplicate post and keeps original source outside insertion',()=>{
+test('create preview warns on reused post and keeps original source outside insertion',()=>{
  const draft={title:'別の告知',box:'PD',type:'NEWS',persons:['サンプルA'],front:true,boxTop:true,url:'https://x.com/example/status/999999999999',announcedAt:'2026-12-01'};
  const result=previewCreate(p,draft);const patch=result.patches[0];
  assert.equal(parseMaster(result.after).notices.length,6);assert.equal(result.after.slice(0,patch.start)+result.after.slice(patch.start+patch.after.length),source);
- assert.throws(()=>previewCreate(p,{...draft,url:'https://x.com/example/status/123456789001'}));
+ const reused=previewCreate(p,{...draft,url:'https://x.com/example/status/123456789001'});
+ assert.equal(reused.warnings.length,1);
+ assert.equal(parseMaster(reused.after).notices.length,6);
+ assert.throws(()=>previewCreate(parseMaster(result.after),draft),/同一内容/);
+ const edited=previewFlags(parseMaster(result.after),parseMaster(result.after).notices.at(-1).id,{},undefined,{url:'https://x.com/example/status/123456789001'});
+ assert.equal(edited.warnings.length,1);
+ assert.equal(parseMaster(edited.after).notices.length,6);
 });

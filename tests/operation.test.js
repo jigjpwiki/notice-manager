@@ -263,3 +263,34 @@ test('automatic recovery never treats unchanged Wiki as proof a lost PUT did not
  assert.equal(await s.get('blocked'),id);assert.equal((await q.get(id)).state,'write_unverified');
  assert.equal((await s.get('auto-recovery')).stopped,true);
 });
+
+test('shared post can verify and recover a distinct inserted notice',async()=>{
+ const first=await planOperation(source,input);
+ const secondInput={...input,draft:{...input.draft,title:'同じ投稿の別告知'}};
+ const second=await planOperation(first.after,secondInput);
+ const journal={beforeHash:second.beforeHash,afterHash:second.afterHash,patches:second.patches};
+ assert.equal(parseMaster(second.after).notices.filter(n=>n.tweetIds.includes('999999999999')).length,2);
+ const p=second.patches[0],actual=first.after.slice(0,p.start)+'\n'+p.after.trim()+'\n'+first.after.slice(p.end);
+ assert.ok(verifyCreationBoundary(actual,first.after,journal));
+ assert.equal((await reconcileJournal(actual,journal,'create')).state,'verified');
+ assert.equal(await reconcileJournal(first.after+'\n// unrelated\n',journal,'create'),null);
+});
+test('pre-write conflicts retry at FIFO head, never lose later submissions',async()=>{
+ const s=storage(),env={SUBMISSIONS_ENABLED:'true',WIKI_WRITE_ENABLED:'true',GITHUB_TOKEN:'fake',SYNC_TOKEN:'x'.repeat(32)};
+ const q=new NoticeQueue({storage:s,blockConcurrencyWhile:fn=>fn()},env);
+ const nextId='11234567-1234-1234-1234-123456789abc';
+ await q.accept(input,'a','a'.repeat(64));
+ await q.accept({...input,operationId:nextId,draft:{...input.draft,title:'次の告知'}},'a','a'.repeat(64));
+ const p=await planOperation(source,input);
+ for(let i=0;i<3;i++){
+  assert.equal((await q.next()).id,id);
+  const runId=String(123+i);
+  assert.equal((await (await q.internal('/claim',{operationId:id,runId})).json()).claimed,true);
+  assert.equal((await q.internal('/prepare',{operationId:id,runId,journal:{beforeHash:p.beforeHash,afterHash:p.afterHash,patches:p.patches}})).status,200);
+  const finished=await (await q.internal('/finish',{operationId:id,runId,state:'conflict',reason:'master-changed'})).json();
+  assert.equal(finished.state,i<2?'accepted':'conflict');
+  if(i<2)assert.equal((await q.get(id)).journal,undefined);
+ }
+ assert.equal((await q.next()).id,nextId);
+ assert.equal(await s.get('blocked'),undefined);
+});

@@ -1,8 +1,15 @@
 // Pure snapshot-based previews. Not a writer. Never normalize unrelated bytes.
 import {parseMaster} from './parser.js';
-import {generateNotice} from './templates.js';
+import {generateNotice,extractTweetId} from './templates.js';
 import {patchContent,normalizeContent} from './content-edit.js';
 import {READ_SCHEDULE_TAGS,resolvedSchedule,scheduleTokens,hasTopSchedule} from './notice-schedule.js';
+export function reusedPostNotices(parsed,url,excludeId=null){
+  const id=extractTweetId(url);
+  return id?parsed.notices.filter(n=>n.id!==excludeId&&n.tweetIds.includes(id)):[];
+}
+function reuseWarning(notices){
+  return notices.length?['このXポストは別のお知らせで使用済みです。異なる告知として登録できます。']:[]; 
+}
 function select(parsed,id){
   const n=parsed.notices.find(x=>x.id===id);
   if(!n||n.issues.length)throw Error('このお知らせは構造の確認が必要です。');
@@ -54,19 +61,19 @@ export function previewFlags(parsed,id,flags={},schedule=undefined,content=undef
   const result=parseMaster(plan.after);
   const updated=result.notices.find(x=>x.id===n.id);
   if(result.notices.length!==parsed.notices.length||!updated||updated.issues.length)throw Error('変更後の構造が一致しません。');
-  return plan;
+  return {...plan,warnings:changes?.url?reuseWarning(reusedPostNotices(parsed,changes.url,n.id)):[]};
 }
 export function previewCreate(parsed,draft){
   let source=generateNotice(draft);
   const generated=parseMaster(source);
   if(generated.notices.length!==1||generated.notices[0].issues.length)throw Error('生成結果の構造が不正です。');
-  if(parsed.notices.some(n=>n.tweetIds.some(id=>generated.notices[0].tweetIds.includes(id))))throw Error('同じ投稿IDが登録済みです。重複を確認してください。');
+  const warnings=reuseWarning(reusedPostNotices(parsed,draft.url));
   if(!parsed.sections.length)throw Error('登録位置を確認できません。');
   // Insert after the last recognized notice, before any trailing document notes.
   const end=parsed.sections.at(-1).end;
   const eol=parsed.source.includes('\r\n')?'\r\n':'\n';
   source=source.trimEnd().replace(/\r?\n/g,eol);
   const plan=finish(parsed,[{start:end,end,before:'',after:eol+eol+source+eol}],'create');
-  if(parseMaster(plan.after).notices.length!==parsed.notices.length+1)throw Error('追加後の構造が一致しません。');
-  return plan;
+  if(parseMaster(plan.after).notices.length!==parsed.notices.length+1)throw Error('同一内容の告知が存在するか、追加後の構造が一致しません。');
+  return {...plan,warnings};
 }

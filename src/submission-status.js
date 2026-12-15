@@ -19,7 +19,7 @@ export function submissionStatus(result={}){
   const state=result.state;
   const safe=result.durablyAccepted===true&&typeof result.operationId==='string'&&result.operationId.trim().length>0;
   if(Object.hasOwn(accepted,state)&&safe)return {
-    title:result.queueBlocked===true&&['accepted','dispatching','queued','running'].includes(state)?'受付済み・前回の反映確認待ち':accepted[state],message:result.queueBlocked===true&&['accepted','dispatching','queued','running'].includes(state)?'登録依頼は保存済みです。安全確認後に順次処理します。再登録は不要です。':state==='write_unverified'?'書き込みが行われた可能性があります。確認が終わるまで再登録しないでください。':'このページは閉じて大丈夫です。反映状況は一覧・履歴で確認できます。',
+    title:result.queueBlocked===true&&['accepted','dispatching','queued','running'].includes(state)?'受付済み・前回の反映確認待ち':accepted[state],message:result.queueBlocked===true&&['accepted','dispatching','queued','running'].includes(state)?'登録依頼は保存済みです。安全確認後に順次処理します。再登録は不要です。':result.reason==='master-changed-retry'&&state==='accepted'?'他の編集を検出したため、最新のWikiを取得して自動的に再処理します。再登録は不要です。':state==='write_unverified'?'書き込みが行われた可能性があります。確認が終わるまで再登録しないでください。':'このページは閉じて大丈夫です。反映状況は一覧・履歴で確認できます。',
     spinning:false,canLeave:true,verified:state==='verified',accepted:true,
   };
   if(Object.hasOwn(pending,state))return {title:pending[state],message:'受付完了まで、このページを閉じないでください。',spinning:true,canLeave:false,verified:false,accepted:false};

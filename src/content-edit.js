@@ -81,7 +81,6 @@ export function patchContent(parsed,n,section,raw,changes){
  if(c.url!==undefined){
   if(!editable.url)throw Error('複数投稿や特殊な引用はWikiで編集してください。');
   const id=extractTweetId(c.url),old=n.tweetIds[0];
-  if(parsed.notices.some(x=>x.id!==n.id&&x.tweetIds.includes(id)))throw Error('同じ投稿が登録済みです。');
   raw=raw.replace(tweetRE,(m,v)=>v===old?'#twitter_tweet('+id+')':m);
  }
  if(c.persons!==undefined){
