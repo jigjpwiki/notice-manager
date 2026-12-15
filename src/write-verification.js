@@ -79,7 +79,8 @@ function creationMatch(actual,journal){
   const got=live.sections[i].raw,expected=wanted.sections[w.sections[k]].raw;
   return got===expected||stripPageAnchors(got,expected)===normalizePage(expected);
  }));
- if(matches.length!==1||!w.tweetIds.length||live.notices.filter(x=>x.tweetIds.some(id=>w.tweetIds.includes(id))).length!==1)return null;
+ // A post can support several distinct notices. Require a unique full-section match, not a unique tweet ID.
+ if(matches.length!==1||!w.tweetIds.length)return null;
  const n=matches[0];
  if(n.sections.some((i,k)=>i!==n.sections[0]+k))return null;
  const first=live.sections[n.sections[0]],last=live.sections[n.sections.at(-1)];

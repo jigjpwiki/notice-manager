@@ -1,3 +1,4 @@
+import {extractTweetId} from '../../src/templates.js';
 import {parseMaster} from '../../src/parser.js';
 import {enabled,flagStatus} from './flags.mjs';
 import {normalizeOperation,validId,hash} from '../../src/operation.js';
@@ -5,7 +6,7 @@ import {reconcileJournal,diagnoseCreation} from '../../src/write-verification.js
 import {createWikiReader,WikiError} from '../../src/wiki.js';
 const ACTIVE=new Set(['accepted','dispatching','queued','running']);
 const TERMINAL=new Set(['validated','verified','conflict','failed','write_unverified']);
-const MIN=60000,MAX_PENDING=50;
+const MIN=60000,MAX_PENDING=50,MAX_PREWRITE_RETRIES=2;
 const response=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store'}});
 // Deleted notices are no longer in the master. Recover the title from the
 // saved pre-write sections, including records made before labels were retained.
@@ -19,7 +20,7 @@ function deletedTitle(o){
  }catch{/* fallback to label; never infer another notice */}
  return o.input.label||'タイトル不明';
 }
-const publicRecord=(o,blocked=false)=>({queueBlocked:!!blocked&&ACTIVE.has(o.state),operationId:o.operationId,kind:o.input.kind,title:o.input.kind==='delete'?deletedTitle(o):o.input.draft?.title??o.input.label??'編集',state:o.state,durablyAccepted:true,createdAt:o.createdAt,updatedAt:o.updatedAt,runId:o.runId??null,dryRun:o.dryRun,reason:o.reason??null});
+const publicRecord=(o,blocked=false)=>({queueBlocked:!!blocked&&ACTIVE.has(o.state),operationId:o.operationId,kind:o.input.kind,title:o.input.kind==='delete'?deletedTitle(o):o.input.draft?.title??o.input.label??'編集',state:o.state,durablyAccepted:true,createdAt:o.createdAt,updatedAt:o.updatedAt,runId:o.runId??null,dryRun:o.dryRun,reason:o.reason??null,tweetId:o.input.kind==='create'?extractTweetId(o.input.draft.url):o.input.kind==='edit'?extractTweetId(o.input.content?.url):null});
 export class NoticeQueue {
   constructor(ctx,env){this.ctx=ctx;this.env=env;this.s=ctx.storage;this.reader=createWikiReader({env,cacheMs:60000});this.recoveryReader=createWikiReader({env,cacheMs:0});this.recoveryFlight=null;this.recoveryAttemptAt=0;}
   lock(fn){return this.ctx.blockConcurrencyWhile(fn);}
@@ -198,6 +199,16 @@ export class NoticeQueue {
       }
       if(path==='/finish'){
         if(!TERMINAL.has(body.state)||body.state==='verified'&&!o.journal||body.state==='validated'&&o.journal)return response({error:'invalid-result'},400);
+        // executeOperation reports master-changed only before it ever calls PUT.
+        // Replan at the head of the durable FIFO with a fresh snapshot. Never
+        // replay an uncertain write or a target fingerprint conflict.
+        if(body.state==='conflict'&&body.reason==='master-changed'&&(o.preWriteRetries??0)<MAX_PREWRITE_RETRIES){
+          o.preWriteRetries=(o.preWriteRetries??0)+1;
+          o.state='accepted';o.reason='master-changed-retry';o.attempts=0;
+          delete o.journal;delete o.runId;delete o.deadline;
+          await this.wake();await this.save(o);
+          return response({finished:true,state:o.state,requeued:true});
+        }
         // A prepared operation cannot silently become a generic failure.
         o.state=o.journal&&!['verified','conflict'].includes(body.state)?'write_unverified':body.state;
         o.reason=typeof body.reason==='string'&&/^[a-z0-9-]{1,64}$/.test(body.reason)?body.reason:null;

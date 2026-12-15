@@ -1,7 +1,7 @@
 import {parseMaster,BOXES} from '/src/parser.js';
 import {effectiveTopSchedule,standardSchedule,isEvent,isContinuousType} from '/src/notice-schedule.js';
 import {editableContent} from '/src/content-edit.js';
-import {generateNotice} from '/src/templates.js';
+import {generateNotice,extractTweetId} from '/src/templates.js';
 import {assessCandidate} from '/src/audit.js';
 import {previewCreate,previewFlags,previewDelete} from '/src/edit-preview.js';
 import {submissionStatus} from '/src/submission-status.js';
@@ -41,9 +41,9 @@ function showPlan(plan,operation=null){
   $('changeTitle').textContent=({create:'新規登録',edit:'編集',delete:'掲載終了'})[plan.kind]+' — 差分確認';
   $('changeBefore').textContent=plan.patches.map(p=>p.before||'（追加）').join('\n\n');
   $('changeAfter').textContent=plan.patches.map(p=>p.after||'（削除）').join('\n\n');
-  $('changeSummary').textContent=plan.kind==='delete'?'全掲載先から削除します。':plan.kind==='edit'?'変更を保存します。':'';openEditor('change');
+  $('changeSummary').textContent=[plan.kind==='delete'?'全掲載先から削除します。':plan.kind==='edit'?'変更を保存します。':'',...(plan.warnings??[])].filter(Boolean).join(' ');openEditor('change');
 }
-$('closeChange').onclick=()=>{if(changeOperation?.kind==='edit')openEditor('edit');else if(changeOperation)closeEditor();else openEditor('draft');};
+$('closeChange').onclick=()=>{if(changeOperation?.kind==='edit')openEditor('edit');else if(changeOperation?.kind==='delete')closeEditor();else openEditor('draft');};
 let editContext=null;
 const labels={title:'タイトル',persons:'対象ライバー',announcedAt:'告知日',deadlineAt:'販売終了日時',eventStartAt:'開催日時',url:'Xの投稿URL',postedAt:'掲載日',hideAt:'箱トップ 非表示日時',showAt:'箱トップ 再表示日時',deleteAt:'削除日時'};
 function detail(n){
@@ -178,7 +178,7 @@ $('draftForm').addEventListener('submit',e=>{
   const f=new FormData(e.target),get=k=>String(f.get(k)??'');
   let end=get('saleEndAt').replace('T',' ');if(end.length===16)end+=':00';
   try{const draft={url:get('url'),title:get('title'),box:get('box'),type:get('type'),persons:normalizePersonInput(get('box'),get('persons')),front:f.has('front'),boxTop:f.has('boxTop'),announcedAt:get('announcedAt'),saleEndAt:end,schedule:get('topMode')==='WEEKLY'?standardSchedule({type:get('type'),announcedAt:get('announcedAt'),saleEndAt:end,eventStartAt:fullScheduleDate(get('eventStartAt')),deleteAt:fullScheduleDate(get('deleteAt')),boxTop:f.has('boxTop')}):{...(get('topMode')==='MANUAL'?{hideAt:fullScheduleDate(get('hideAt')),showAt:fullScheduleDate(get('showAt'))}:{}),deleteAt:fullScheduleDate(get('deleteAt'))}};
-  if(snapshot){const plan=previewCreate(snapshot,draft);$('output').value=generateNotice(draft);if(capabilities.submissions&&liveSnapshot){submitOperation({kind:'create',draft});}else showPlan(plan);}
+  if(snapshot){const plan=previewCreate(snapshot,draft);$('output').value=generateNotice(draft);if(capabilities.submissions&&liveSnapshot){const operation={kind:'create',draft};const queuedSame=historyEntries.some(x=>['accepted','dispatching','queued','running'].includes(x.state)&&x.tweetId===extractTweetId(draft.url));if(queuedSame&&!plan.warnings.length)plan.warnings.push('このXポストを使用する別のお知らせが受付済みです。異なる告知として登録できます。');if(plan.warnings.length)showPlan(plan,operation);else submitOperation(operation);}else showPlan(plan);}
   else{$('output').value=generateNotice(draft);$('draftError').textContent='マスター未取得のため、重複・登録位置は未確認です。';}
   }catch(err){$('draftError').textContent=err.message;}
 });
