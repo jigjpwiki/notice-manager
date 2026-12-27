@@ -4,6 +4,61 @@ import {enabled,flagStatus} from './flags.mjs';
 import {normalizeOperation,validId,hash} from '../../src/operation.js';
 import {reconcileJournal,diagnoseCreation} from '../../src/write-verification.js';
 import {createWikiReader,WikiError} from '../../src/wiki.js';
+
+// Only authenticated runner receipts with a bounded, stable title-only
+// discrepancy may bypass the global interlock. Keep the journal intact.
+function reviewReceipt(o,body){
+  const r=body.review;
+  if(o.automatic||!o.journal||!['edit','create'].includes(o.input.kind)||body.reason!=='title-review'||
+     body.state!=='write_unverified'||!r||typeof r.tweet!=='string'||!/^\d{1,24}$/.test(r.tweet)||
+     !Array.isArray(r.anchors)||!r.anchors.length||r.anchors.length>2||
+     !r.anchors.every(a=>typeof a==='string'&&/^[\w-]{1,100}$/.test(a))||
+     ![r.from,r.to].every(x=>typeof x==='string'&&x.length>0&&x.length<=500)||
+     r.from===r.to||typeof r.observed!=='string'||!/^[0-9a-f]{64}$/.test(r.observed)||
+     !o.journal.patches.some(p=>p.after?.includes('#twitter_tweet('+r.tweet+')')&&p.after.includes(r.from)))return null;
+  return {tweet:r.tweet,anchors:r.anchors,from:r.from,to:r.to,observed:r.observed};
+}
+function overlapsReview(index,journal){
+  return Object.values(index??{}).some(r=>journal.patches.some(p=>[p.before,p.after].some(raw=>
+    typeof raw!=='string'||raw.includes(r.tweet)||r.anchors.some(a=>raw.includes('[#'+a+']')))));
+}
+async function reviewRequest(q,req,owner){
+  const index=await q.s.get('reviews')??{};
+  const entries=Object.entries(index).filter(([,r])=>r.owner===owner);
+  if(req.method==='GET'){
+    const items=[];
+    for(const [id] of entries){
+      const o=await q.get(id);
+      if(o?.review&&o.owner===owner)items.push({id,from:o.review.from,to:o.review.to,runId:o.runId});
+    }
+    return response({blocked:!!await q.s.get('blocked'),items});
+  }
+  const {id,action,revision}=await req.json();
+  if(!validId(id)||!entries.some(([key])=>key===id))return response({error:'not-found'},404);
+  const o=await q.get(id);
+  if(!o?.review||o.owner!==owner)return response({error:'not-found'},404);
+  const raw=(await q.recoveryReader.getMaster()).source;
+  const actual=parseMaster(raw),matches=actual.notices.filter(n=>n.tweetIds.includes(o.review.tweet));
+  const n=matches[0];
+  if(actual.unknown.length||matches.length!==1||n.issues.length||n.sections.length!==o.review.anchors.length||
+    !n.sections.every(i=>o.review.anchors.includes(actual.sections[i].anchor)))return response({error:'ambiguous'},409);
+  const version=await hash(JSON.stringify(n.sections.map(i=>actual.sections[i].raw)));
+  const exact=await reconcileJournal(raw,o.journal,o.input.kind);
+  const verified=exact?.state==='verified';
+  if(!verified&&action==='check')return response({revision:version,current:n.title});
+  if(!verified&&(action!=='resolve'||revision!==version))return response({error:'changed'},409);
+  return q.lock(async()=>{
+    const latest=await q.s.get('reviews')??{},record=await q.get(id);
+    if(latest[id]?.owner!==owner||record?.review?.observed!==o.review.observed)return response({error:'changed'},409);
+    delete latest[id];
+    record.state=verified?'verified':'conflict';
+    record.reason=verified?'recovered-target-present':'review-closed-without-replay';
+    record.reviewedAt=record.updatedAt=Date.now();
+    await q.s.put({reviews:latest,['op:'+id]:record});
+    return response({closed:true,verified});
+  });
+}
+
 const ACTIVE=new Set(['accepted','dispatching','queued','running']);
 const TERMINAL=new Set(['validated','verified','conflict','failed','write_unverified']);
 const MIN=60000,MAX_PENDING=50,MAX_PREWRITE_RETRIES=2;
@@ -195,7 +250,11 @@ export class NoticeQueue {
         if(o.dryRun!==false||!enabled(this.env.WIKI_WRITE_ENABLED)||(o.automatic===true&&!enabled(this.env.DAILY_WRITE_ENABLED))||o.journal)return response({error:'write-disabled-or-prepared'},409);
         const j=body.journal;
         if(!j||!['beforeHash','afterHash'].every(k=>typeof j[k]==='string'&&/^[0-9a-f]{64}$/.test(j[k]))||!Array.isArray(j.patches)||!j.patches.length||JSON.stringify(j).length>60000)return response({error:'invalid-journal'},400);
-        o.journal=j;await this.save(o);return response({prepared:true});
+        if(overlapsReview(await this.s.get('reviews'),j)){
+          o.reviewConflict=true;await this.save(o);
+          return response({prepared:false,reason:'target-under-review'});
+        }
+o.journal=j;await this.save(o);return response({prepared:true});
       }
       if(path==='/finish'){
         if(!TERMINAL.has(body.state)||body.state==='verified'&&!o.journal||body.state==='validated'&&o.journal)return response({error:'invalid-result'},400);
@@ -213,7 +272,16 @@ export class NoticeQueue {
         o.state=o.journal&&!['verified','conflict'].includes(body.state)?'write_unverified':body.state;
         o.reason=typeof body.reason==='string'&&/^[a-z0-9-]{1,64}$/.test(body.reason)?body.reason:null;
         await this.wake();
-        if(o.state==='write_unverified'){o.updatedAt=Date.now();await this.s.put({['op:'+o.operationId]:o,blocked:o.operationId});}
+        const review=reviewReceipt(o,body);
+        if(review){
+          const reviews=await this.s.get('reviews')??{};
+          reviews[o.operationId]={owner:o.owner,tweet:review.tweet,anchors:review.anchors};
+          o.review=review;o.updatedAt=Date.now();
+          await this.s.put({reviews,['op:'+o.operationId]:o});
+          return response({finished:true,state:o.state});
+        }
+        if(o.reviewConflict&&!o.journal){o.state='conflict';o.reason='target-under-review';}
+if(o.state==='write_unverified'){o.updatedAt=Date.now();await this.s.put({['op:'+o.operationId]:o,blocked:o.operationId});}
         else await this.save(o);
         return response({finished:true,state:o.state});
       }
@@ -223,6 +291,7 @@ export class NoticeQueue {
   async fetch(req){
     try{
       const path=new URL(req.url).pathname,owner=req.headers.get('X-Editor');
+      if(path==='/reviews'&&owner)return await reviewRequest(this,req,owner);
       if(path==='/master'&&req.method==='GET'){
         try{return response(await this.reader.getMaster());}catch(e){const error=e instanceof WikiError?e.code:'operation-failed';const diagnostic={error,stage:e instanceof WikiError?e.stage??null:null,upstreamStatus:e instanceof WikiError?e.status??null:null,detail:e instanceof WikiError?e.detail??null:null};console.warn('Wiki read failed',JSON.stringify(diagnostic));return response(diagnostic,error==='not_configured'?503:error==='rate_limited'?429:502);}
       }
